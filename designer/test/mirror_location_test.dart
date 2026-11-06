@@ -33,6 +33,67 @@ void main() {
       expect(parseCoordinateQuery('Berlin, Germany'), isNull);
       expect(parseCoordinateQuery('51.5'), isNull);
     });
+
+    for (final query in <String>[
+      '51.5074 -0.1278',
+      '51.5074    -0.1278',
+      '51.5074\t-0.1278',
+      '  51.5074 \t -0.1278  ',
+      '51.5074,-0.1278',
+      '51.5074 , -0.1278',
+      '51.5074;-0.1278',
+      '\t51.5074 ; \t-0.1278 ',
+    ]) {
+      test('accepts separator and surrounding whitespace in "$query"', () {
+        final result = parseCoordinateQuery(query);
+        expect(result, isNotNull);
+        expect(result!.latitude, closeTo(51.5074, 1e-9));
+        expect(result.longitude, closeTo(-0.1278, 1e-9));
+        expect(result.name, 'Pinned location');
+      });
+    }
+
+    for (final pair in <(String, double, double)>[
+      ('-90 -180', -90, -180),
+      ('90 180', 90, 180),
+      ('0 0', 0, 0),
+      ('-90,180', -90, 180),
+      ('90;-180', 90, -180),
+    ]) {
+      test('accepts inclusive coordinate bounds ${pair.$1}', () {
+        final result = parseCoordinateQuery(pair.$1);
+        expect(result, isNotNull);
+        expect(result!.latitude, pair.$2);
+        expect(result.longitude, pair.$3);
+      });
+    }
+
+    for (final query in <String>[
+      '91 0',
+      '-91 0',
+      '0 181',
+      '0 -181',
+      '90.0001 0',
+      '0 -180.0001',
+      '51.5074-0.1278',
+      '51.5074',
+      '51.5074 ',
+      '51.5074 -0.1278 1',
+      '51.5074,, -0.1278',
+      '51.5074,; -0.1278',
+      'near 51.5074 -0.1278',
+      '51.5074 -0.1278 London',
+      '',
+      ' \t ',
+      '+51.5 0',
+      '.5 0',
+      '51. 0',
+      '1e1 0',
+    ]) {
+      test('rejects invalid direct-coordinate query "$query"', () {
+        expect(parseCoordinateQuery(query), isNull);
+      });
+    }
   });
 
   group('geocodeSearch', () {
@@ -43,6 +104,26 @@ void main() {
       expect(res, hasLength(1));
       expect(res.single.latitude, closeTo(48.8584, 1e-9));
     });
+
+    for (final query in <String>[
+      '51.5074 -0.1278',
+      '51.5074    -0.1278',
+      '51.5074\t-0.1278',
+      ' 51.5074, -0.1278 ',
+      ' 51.5074; -0.1278 ',
+    ]) {
+      test('pasted pair "$query" never calls the geocoder', () async {
+        Future<String> boom(Uri _) async =>
+            fail('fetcher must not be called for a coordinate pair');
+        final results = await geocodeSearch(query, fetcher: boom);
+        expect(results, hasLength(1));
+        expect(results.single.name, 'Pinned location');
+        expect(results.single.latitude, closeTo(51.5074, 1e-9));
+        expect(results.single.longitude, closeTo(-0.1278, 1e-9));
+        // A pin bypasses geocoding, not the separate timezone lookup.
+        expect(results.single.timezone, isNull);
+      });
+    }
 
     test('an empty query never asks the network', () async {
       Future<String> boom(Uri _) async => fail('must not fetch');
@@ -139,8 +220,8 @@ void main() {
 
     test('reads the zone and asks the forecast endpoint for it', () async {
       Uri? asked;
-      final tz = await timezoneIanaForCoordinates(52.52, 13.41,
-          fetcher: (u) async {
+      final tz =
+          await timezoneIanaForCoordinates(52.52, 13.41, fetcher: (u) async {
         asked = u;
         return forecastFixture;
       });

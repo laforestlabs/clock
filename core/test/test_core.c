@@ -2085,6 +2085,169 @@ static int max_channel(const ml_canvas *c, int x0, int y0, int w, int h)
     return most;
 }
 
+static bool band_equal(const ml_canvas *a, const ml_canvas *b, int y0, int h)
+{
+    for (int y = y0; y < y0 + h; y++) {
+        for (int x = 0; x < a->w; x++) {
+            const ml_rgb p = ml_canvas_get(a, x, y);
+            const ml_rgb q = ml_canvas_get(b, x, y);
+            if (p.r != q.r || p.g != q.g || p.b != q.b) return false;
+        }
+    }
+    return true;
+}
+
+static void test_weather_rows(void)
+{
+    group("weather secondary rows");
+
+    const ml_font *f = ml_font_find("display6");
+    CHECK(f != NULL, "display6 is available");
+    if (!f) return;
+
+    ml_layout l;
+    ml_layout_init(&l, 128, 64);
+    l.count = 1;
+    ml_widget *w = &l.widgets[0];
+    w->type = ML_W_WEATHER;
+    w->visible = true;
+    w->fit = false;
+    w->auto_font = false;
+    w->line_gap = 1;
+    w->color = ML_RGB(255, 255, 255);
+    w->has_accent = true;
+    w->accent = ML_RGB(80, 160, 240);
+    snprintf(w->font, sizeof(w->font), "display6");
+
+    ml_model m;
+    ml_model_mock(&m, ML_MOCK_TYPICAL);
+    m.temp_f = false;
+    m.weather.valid = true;
+    m.weather.code = ML_WX_PARTLY_CLOUDY;
+    m.weather.temp_c = 21;
+    m.weather.temp_max_c = 24;
+    m.weather.temp_min_c = 14;
+
+    ml_canvas actual, expected;
+    const bool have_actual = ml_canvas_init(&actual, l.w, l.h, NULL);
+    CHECK(have_actual, "weather canvas allocates");
+    if (!have_actual) return;
+    const bool have_expected = ml_canvas_init(&expected, l.w, l.h, NULL);
+    CHECK(have_expected, "weather reference canvas allocates");
+    if (!have_expected) { ml_canvas_free(&actual); return; }
+
+    const char *rows[] = {"Cloudy", "H24 L14"};
+    const char *prefixes[] = {"C", "H"};
+    const ml_align aligns[] = {ML_ALIGN_LEFT, ML_ALIGN_CENTER, ML_ALIGN_RIGHT};
+    for (int scale = 1; scale <= 2; scale++) {
+        const int sc = scale * ML_SCALE_1X;
+        const int fh = ml_text_height(f, sc);
+        const int pitch = fh + w->line_gap;
+        const int widths[] = {
+            ml_text_width(f, rows[0], sc), ml_text_width(f, rows[1], sc),
+        };
+        const int fit_w = (widths[0] > widths[1] ? widths[0] : widths[1]) +
+                          10 * scale;
+        w->scale = scale;
+        w->rect = ML_RECT(9, 3, fit_w, 3 * fh + 2 * w->line_gap);
+        int resolved_scale = 0;
+        CHECK(ml_widget_resolve_font(w, &m, &resolved_scale) == f &&
+              resolved_scale == sc, "weather uses the pinned font and scale");
+        CHECK(ml_text_width(f, "C", sc) == 3 * scale &&
+              ml_text_width(f, "H", sc) == 3 * scale,
+              "overflow fixture fits one three-pixel glyph before the marker");
+
+        /* A full first glyph plus both dots, a marker narrower than its four
+         * pixels, and complete rows. Expected overflow pixels are built from
+         * the prefix and explicit dots, not the clipping code under test. */
+        const int boxes[] = {7 * scale, 3 * scale, fit_w};
+        for (int box = 0; box < 3; box++) {
+            w->rect.w = boxes[box];
+            for (int a = 0; a < 3; a++) {
+                w->align = aligns[a];
+                ml_render(&l, &m, &actual);
+                ml_canvas_clear(&expected, ml_black);
+                ml_canvas_push_clip(&expected, w->rect);
+                for (int row = 0; row < 2; row++) {
+                    const int y = w->rect.y + (row + 1) * pitch;
+                    if (box == 2) {
+                        const int spare = w->rect.w - widths[row];
+                        const int offsets[] = {0, spare / 2, spare};
+                        ml_text_draw(&expected, f, w->rect.x + offsets[a], y,
+                                     rows[row], w->accent, sc);
+                    } else {
+                        int pen = w->rect.x;
+                        if (box == 0) {
+                            ml_text_draw(&expected, f, pen, y, prefixes[row],
+                                         w->accent, sc);
+                            pen += 3 * scale;
+                        }
+                        const int marker_y = y + (f->baseline - 1) * scale;
+                        ml_canvas_fill_rect(&expected,
+                            ML_RECT(pen + scale, marker_y, scale, scale), w->accent);
+                        ml_canvas_fill_rect(&expected,
+                            ML_RECT(pen + 3 * scale, marker_y, scale, scale), w->accent);
+                        CHECK(ink_measure(&actual, pen + scale, marker_y,
+                                          scale, scale).count == scale * scale,
+                              "first truncation dot remains inside the widget");
+                        CHECK(ink_measure(&actual, pen + 3 * scale, marker_y,
+                                          scale, scale).count ==
+                              (box == 0 ? scale * scale : 0),
+                              "second dot is visible only when the box holds it");
+                    }
+                    char what[112];
+                    snprintf(what, sizeof(what),
+                             "%dx box %d alignment %d row %d matches positioned pixels",
+                             scale, box, a, row);
+                    CHECK(band_equal(&actual, &expected, y, fh), what);
+                }
+                ml_canvas_pop_clip(&expected);
+            }
+        }
+
+        /* One pixel short of each secondary row must omit the entire row,
+         * not draw a partial label/range. The temperature stays unchanged. */
+        w->rect.w = fit_w;
+        for (int a = 0; a < 3; a++) {
+            w->align = aligns[a];
+            for (int available = 0; available < 2; available++) {
+                w->rect.h = (available + 1) * pitch + fh - 1;
+                ml_render(&l, &m, &actual);
+                ml_canvas_clear(&expected, ml_black);
+                const char *temp = "21" ML_DEGREE_GLYPH "C";
+                const int spare = w->rect.w - ml_text_width(f, temp, sc);
+                const int offsets[] = {0, spare / 2, spare};
+                ml_text_draw(&expected, f, w->rect.x + offsets[a], w->rect.y,
+                             temp, w->color, sc);
+                if (available == 1) {
+                    const int label_spare = w->rect.w - widths[0];
+                    const int label_offsets[] = {0, label_spare / 2, label_spare};
+                    ml_text_draw(&expected, f, w->rect.x + label_offsets[a],
+                                 w->rect.y + pitch, rows[0], w->accent, sc);
+                }
+                CHECK(band_equal(&actual, &expected, w->rect.y, fh),
+                      "insufficient secondary height preserves temperature pixels");
+                CHECK(band_equal(&actual, &expected, w->rect.y + pitch, 2 * pitch),
+                      "insufficient height omits only the rows that cannot fit");
+            }
+
+            /* Missing weather always uses the dim placeholder at the origin,
+             * regardless of alignment, and leaves both secondary rows blank. */
+            w->rect.h = 3 * fh + 2 * w->line_gap;
+            m.weather.valid = false;
+            ml_render(&l, &m, &actual);
+            ml_canvas_clear(&expected, ml_black);
+            ml_text_draw(&expected, f, w->rect.x, w->rect.y, "--",
+                         ml_rgb_scale(w->color, 90), sc);
+            CHECK(band_equal(&actual, &expected, w->rect.y, w->rect.h),
+                  "invalid weather draws only the dim origin placeholder");
+            m.weather.valid = true;
+        }
+    }
+    ml_canvas_free(&expected);
+    ml_canvas_free(&actual);
+}
+
 /*
  * The wind widget: the arrow it draws has to say which way the wind is going,
  * and the compass text has to round to the right sector. Both are things a
@@ -2841,6 +3004,7 @@ int main(void)
     test_ffi();
     test_display_settings();
     test_countdown();
+    test_weather_rows();
     test_precip();
     test_wind();
     test_air();

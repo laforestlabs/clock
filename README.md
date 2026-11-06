@@ -121,6 +121,11 @@ The four mock variants exist to exercise the paths that break in the field:
 Widget types: `rect`, `line`, `text`, `clock`, `date`, `weather`, `icon`, `agenda`,
 `todo`, `countdown`, `precip`, `wind`, `air`, `traffic`, `sun`, `moon`, `forecast`.
 
+The `weather` widget clips overflowing condition and high/low rows from the
+left edge of its rectangle, keeping truncation markers inside the box regardless
+of alignment. Rows that fit retain their requested left, center, or right
+alignment; temperature rendering is unchanged.
+
 `precip` plots the precipitation chance over the next 12 hours as a bar chart:
 one bar per hour, height proportional to the 0..100 chance, on a baseline with
 faint 50% and 100% reference lines. It reads `weather.precip_hourly` from the

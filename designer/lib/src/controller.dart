@@ -321,9 +321,22 @@ class DesignerController extends ChangeNotifier {
   }
 
   Future<void> reorder(int from, int to) async {
+    if (from < 0 ||
+        from >= _doc.widgetCount ||
+        to < 0 ||
+        to >= _doc.widgetCount ||
+        from == to) {
+      return;
+    }
     await _applyEdit(() {
       _doc.moveWidget(from, to);
-      if (_selected == from) _selected = to;
+      if (_selected == from) {
+        _selected = to;
+      } else if (from < _selected && _selected <= to) {
+        _selected--;
+      } else if (to <= _selected && _selected < from) {
+        _selected++;
+      }
     });
   }
 

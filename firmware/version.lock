@@ -8,5 +8,5 @@
 #
 # Editing this file by hand does not change the firmware; it only
 # tells the check what the image is expected to be built from.
-version = 0.4.19
-inputs = 9f5b448d983789f47e93cd56def5fde0c455a8cddce976af7219c8225117b70e
+version = 0.4.20
+inputs = e3eba3e52247a6017fa8c49ca769ad31e77c0bffda988b9dc12330b35720db19

@@ -120,7 +120,7 @@ Future<String> _httpFetcher(Uri url) async {
 /// around it. The configure dialog has always accepted raw coordinates, and
 /// the wizard's single location field should too.
 final RegExp _coordQueryPattern = RegExp(
-  r'^\s*(-?\d+(?:\.\d+)?)\s*[,;]\s*(-?\d+(?:\.\d+)?)\s*$',
+  r'^\s*(-?\d+(?:\.\d+)?)(?:\s*[,;]\s*|\s+)(-?\d+(?:\.\d+)?)\s*$',
 );
 
 /// The raw-coordinates form of a location query: "51.5074, -0.1278". Returns

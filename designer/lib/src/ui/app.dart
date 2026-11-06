@@ -1152,10 +1152,9 @@ class _SimplePanel extends StatelessWidget {
           ..add(ColorField(
             label: 'Background',
             value: doc.background,
-            onChanged: (v) {
-              doc.background = v ?? '#000000';
-              controller.refresh();
-            },
+            onChanged: (v) => controller.updateDocument(
+              (doc) => doc.background = v ?? '#000000',
+            ),
           ));
 
         final main = mainColourTarget(doc);

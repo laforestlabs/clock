@@ -90,6 +90,10 @@ on a phone the preview takes about a third of the available height, leaving
 more room for layout and color choices. Small windows and large text retain
 scrolling as a fallback rather than clipping controls.
 
+The setup location field accepts latitude/longitude pairs separated by spaces
+(including tabs), a comma, or a semicolon, for example `51.5074 -0.1278`.
+Valid pairs bypass geocoding; determining their timezone remains a separate lookup.
+
 ## Setup
 
 Flutter is required and is not bundled.
@@ -312,6 +316,10 @@ reason when it refuses - and a pick that a newer one replaced says nothing.
 The presets offered are filtered to the connected panel's size, so a pick is
 always something the mirror can render.
 
+Background color changes are document edits: they support undo/redo and the
+existing unsaved-change guard before replacing a layout. Cancel retains the
+draft; Save persists it before replacement; Discard explicitly drops it.
+
 ## Games
 
 Choose **Games** on a device page. Pairing confirms the Bluetooth device's hardware
@@ -466,7 +474,7 @@ See [the game protocol](../docs/games.md#shipped-ble-session-protocol).
 | Undo / redo | Ctrl+Z, Ctrl+Shift+Z |
 | Duplicate | Ctrl+D |
 | Save | Ctrl+S |
-| Reorder paint order | Drag the handle in the widget list |
+| Reorder paint order | Drag the handle in the widget list; selection stays on the same widget |
 
 The **Veneer** slider spreads each pixel's light into the gaps around it, the
 way a wood veneer face over the matrix diffuses the emitters. Check small text

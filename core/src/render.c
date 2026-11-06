@@ -1127,8 +1127,10 @@ static void draw_weather_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
     if (y + fh <= w->rect.y + w->rect.h) {
         const char *label = ml_wx_label(m->weather.code);
         tw = ml_text_width(f, label, sc);
-        ml_text_draw_clipped(c, f, align_x(w->align, w->rect, tw), y,
-                             w->rect.w, label, secondary(w), sc);
+        int span = tw < w->rect.w ? tw : w->rect.w;
+        int x = align_x(w->align, w->rect, span);
+        ml_text_draw_clipped(c, f, x, y,
+                             w->rect.x + w->rect.w - x, label, secondary(w), sc);
         y += line_h;
     }
 
@@ -1137,8 +1139,10 @@ static void draw_weather_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
                  temp_display(m, m->weather.temp_max_c),
                  temp_display(m, m->weather.temp_min_c));
         tw = ml_text_width(f, buf, sc);
-        ml_text_draw_clipped(c, f, align_x(w->align, w->rect, tw), y,
-                             w->rect.w, buf, secondary(w), sc);
+        int span = tw < w->rect.w ? tw : w->rect.w;
+        int x = align_x(w->align, w->rect, span);
+        ml_text_draw_clipped(c, f, x, y,
+                             w->rect.x + w->rect.w - x, buf, secondary(w), sc);
     }
 }
 
