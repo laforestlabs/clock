@@ -138,6 +138,14 @@ int ml_text_height(const ml_font *f, int scale_q8);
 int ml_text_draw(ml_canvas *c, const ml_font *f, int x, int y,
                  const char *s, ml_rgb color, int scale_q8);
 
+/* Decimal slots use the widest represented digit; literals keep their widths.
+ * Pass the measured cell for this font to draw, or zero for proportional text.
+ * width_1x includes gaps; draw returns the scaled advance rounded to nearest. */
+typedef struct { int width_1x, digit_cell; } ml_tabular_metrics;
+ml_tabular_metrics ml_text_measure_tabular(const ml_font *f, const char *s);
+int ml_text_draw_tabular(ml_canvas *c, const ml_font *f, int x, int y,
+                         const char *s, ml_rgb color, int scale_q8, int digit_cell);
+
 /*
  * Draw text where each colour plane of the font takes a colour from pal.
  * pal must hold at least f->planes entries; plane 0 is the primary colour.

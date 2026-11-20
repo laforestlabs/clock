@@ -72,8 +72,10 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *model,
  *      version 11 device renders every one of them as nothing, since it
  *      neither knows the types nor has the model fields behind the new
  *      bindings, so the designer/device version check must warn.
+ *  13  countdowns fit and draw fixed decimal cells: ticking within a format
+ *      no longer changes the cut, alignment or separator positions.
  */
-#define ML_RENDER_VERSION 12
+#define ML_RENDER_VERSION 13
 
 #ifdef __cplusplus
 }

@@ -91,25 +91,42 @@ static int normalized_scale(const ml_font *f, int scale_q8)
     return scale_q8 < minimum ? minimum : scale_q8;
 }
 
-int ml_text_width(const ml_font *f, const char *s, int scale_q8)
+static int digit_padding(unsigned char ch, int width, int digit_cell)
 {
-    if (!f || !s) return 0;
-    scale_q8 = normalized_scale(f, scale_q8);
+    return digit_cell && ch >= '0' && ch <= '9' ? digit_cell - width : 0;
+}
 
+static int text_width_1x(const ml_font *f, const char *s, int digit_cell)
+{
     int total = 0;
     bool first = true;
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
         int idx = glyph_index(f, *p);
         if (idx < 0) continue;
         if (!first) total += f->gap;
-        total += f->widths[idx];
+        const int width = f->widths[idx];
+        total += width + digit_padding(*p, width, digit_cell);
         first = false;
     }
-    /* Gaps scale with the glyphs, so the text stays proportional rather than
-     * bunching up as it grows. The product is exact in q8; only the return
-     * rounds, to the nearest whole pixel. Whole multiples of ML_SCALE_1X come
-     * out unchanged, which is what keeps width exactly linear in scale. */
-    return (total * scale_q8 + 128) / 256;
+    return total;
+}
+
+ml_tabular_metrics ml_text_measure_tabular(const ml_font *f, const char *s)
+{
+    ml_tabular_metrics m = {0, 0};
+    if (!f || !s || !*s) return m;
+    for (int ch = '0'; ch <= '9'; ch++) {
+        const int idx = glyph_index(f, (unsigned char)ch);
+        if (idx >= 0 && f->widths[idx] > m.digit_cell) m.digit_cell = f->widths[idx];
+    }
+    m.width_1x = text_width_1x(f, s, m.digit_cell);
+    return m;
+}
+
+int ml_text_width(const ml_font *f, const char *s, int scale_q8)
+{
+    if (!f || !s) return 0;
+    return (text_width_1x(f, s, 0) * normalized_scale(f, scale_q8) + 128) / 256;
 }
 
 int ml_text_height(const ml_font *f, int scale_q8)
@@ -230,7 +247,7 @@ static int draw_glyph_frac(ml_canvas *c, const ml_font *f, int idx,
     const int stride = (width + 7) / 8;
     const uint8_t *bits = &f->bitmap[f->offsets[idx]];
     const size_t plane_bytes = (size_t)f->height * (size_t)stride;
-    const int gy = y << 8;
+    const int gy = y * ML_SCALE_1X;
 
     const int py2 = (gy + f->height * scale_q8 - 1) >> 8;
     const int px2 = (x_q8 + width * scale_q8 - 1) >> 8;
@@ -239,7 +256,7 @@ static int draw_glyph_frac(ml_canvas *c, const ml_font *f, int idx,
         /* Cheap reject: whole rows above or below the clip cost nothing. */
         if (py < c->clip.y || py >= c->clip.y + c->clip.h) continue;
 
-        const int row_lo = py << 8;
+        const int row_lo = py * ML_SCALE_1X;
         const int row_hi = row_lo + 256;
         /* Clamped to the glyph: the last partial row or column reaches past
          * the glyph's extent, and an unclamped index would read the padding
@@ -249,7 +266,7 @@ static int draw_glyph_frac(ml_canvas *c, const ml_font *f, int idx,
         if (sr1 > f->height - 1) sr1 = f->height - 1;
 
         for (int px = x_q8 >> 8; px <= px2; px++) {
-            const int col_lo = px << 8;
+            const int col_lo = px * ML_SCALE_1X;
             const int col_hi = col_lo + 256;
             const int sc0 = col_lo > x_q8 ? (col_lo - x_q8) / scale_q8 : 0;
             int sc1 = (col_hi - 1 - x_q8) / scale_q8;
@@ -286,19 +303,8 @@ static int draw_glyph_frac(ml_canvas *c, const ml_font *f, int idx,
     return width * scale_q8;
 }
 
-int ml_text_draw(ml_canvas *c, const ml_font *f, int x, int y,
-                 const char *s, ml_rgb color, int scale_q8)
-{
-    /* A single-colour draw tints every plane with that one colour. This is
-     * what makes an icon set readable from a layout that predates palettes,
-     * and it keeps text fonts (one plane) exactly as they always rendered. */
-    ml_rgb pal[4];
-    for (int i = 0; i < 4; i++) pal[i] = color;
-    return ml_text_draw_pal(c, f, x, y, s, pal, scale_q8);
-}
-
-int ml_text_draw_pal(ml_canvas *c, const ml_font *f, int x, int y,
-                     const char *s, const ml_rgb *pal, int scale_q8)
+static int draw_text_pal(ml_canvas *c, const ml_font *f, int x, int y,
+                         const char *s, const ml_rgb *pal, int scale_q8, int digit_cell)
 {
     if (!c || !f || !s || !pal) return 0;
     scale_q8 = normalized_scale(f, scale_q8);
@@ -316,7 +322,8 @@ int ml_text_draw_pal(ml_canvas *c, const ml_font *f, int x, int y,
             int idx = glyph_index(f, *p);
             if (idx < 0) continue;
             if (!first) pen += f->gap * scale;
-            pen += draw_glyph_whole(c, f, idx, pen, y, pal, planes, scale);
+            const int pad = digit_padding(*p, f->widths[idx], digit_cell) * scale;
+            pen += pad + draw_glyph_whole(c, f, idx, pen + pad / 2, y, pal, planes, scale);
             first = false;
         }
         return pen - x;
@@ -324,16 +331,37 @@ int ml_text_draw_pal(ml_canvas *c, const ml_font *f, int x, int y,
 
     /* The pen runs in q8 so per-glyph rounding never accumulates; only the
      * returned advance rounds to whole pixels. */
-    int pen = x << 8;
+    const int origin = x * ML_SCALE_1X;
+    int pen = origin;
     bool first = true;
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
         int idx = glyph_index(f, *p);
         if (idx < 0) continue;
         if (!first) pen += f->gap * scale_q8;
-        pen += draw_glyph_frac(c, f, idx, pen, y, pal, planes, scale_q8);
+        const int pad = digit_padding(*p, f->widths[idx], digit_cell) * scale_q8;
+        pen += pad + draw_glyph_frac(c, f, idx, pen + pad / 2, y, pal, planes, scale_q8);
         first = false;
     }
-    return (pen - (x << 8) + 128) >> 8;
+    return (pen - origin + 128) >> 8;
+}
+
+int ml_text_draw_pal(ml_canvas *c, const ml_font *f, int x, int y,
+                     const char *s, const ml_rgb *pal, int scale_q8)
+{
+    return draw_text_pal(c, f, x, y, s, pal, scale_q8, 0);
+}
+
+int ml_text_draw_tabular(ml_canvas *c, const ml_font *f, int x, int y,
+                         const char *s, ml_rgb color, int scale_q8, int digit_cell)
+{
+    const ml_rgb pal[4] = {color, color, color, color};
+    return draw_text_pal(c, f, x, y, s, pal, scale_q8, digit_cell);
+}
+
+int ml_text_draw(ml_canvas *c, const ml_font *f, int x, int y,
+                 const char *s, ml_rgb color, int scale_q8)
+{
+    return ml_text_draw_tabular(c, f, x, y, s, color, scale_q8, 0);
 }
 
 int ml_text_draw_clipped(ml_canvas *c, const ml_font *f, int x, int y,

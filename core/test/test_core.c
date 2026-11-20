@@ -1984,6 +1984,373 @@ static void test_countdown(void)
     ml_canvas_free(&c);
 }
 
+enum { countdown_deadline = 1798761600 };
+
+typedef struct {
+    ml_widget w;
+    ml_model m;
+    ml_canvas frame, last, reference;
+    const ml_font *font;
+    int scale;
+} countdown_probe;
+
+static int hms(int hour, int minute, int second)
+{
+    return hour * 3600 + minute * 60 + second;
+}
+
+static void countdown_box(countdown_probe *p, const char *font, ml_rect box, bool fit)
+{
+    snprintf(p->w.font, sizeof(p->w.font), "%s", font);
+    p->w.rect = box;
+    p->w.fit = fit;
+    p->w.scale = 1;
+    p->w.auto_font = p->w.has_smooth = false;
+    p->w.align = ML_ALIGN_LEFT;
+    p->w.valign = ML_VALIGN_TOP;
+}
+
+static void countdown_tick(countdown_probe *p, int remaining)
+{
+    p->m.now.epoch_s = countdown_deadline - remaining;
+    p->m.now.second = (int)(p->m.now.epoch_s % 60);
+    ml_rgb *old = p->last.px;
+    p->last.px = p->frame.px;
+    p->frame.px = old;
+    ml_canvas_clear(&p->frame, ml_black);
+    ml_render_widget(&p->w, &p->m, &p->frame);
+    p->scale = 0;
+    p->font = ml_widget_resolve_font(&p->w, &p->m, &p->scale);
+}
+
+/* Independent whole-pixel oracle: raw font widths, then a proportional draw
+ * of each real glyph. No production tabular measurement, pen or alignment. */
+typedef struct {
+    ml_rect bounds;
+    int edge[ML_FORMAT_LEN + 1];  /* cell starts relative to bounds.x, then line end */
+} countdown_line;
+
+static countdown_line whole_tick(countdown_probe *p, int remaining, const char *text, int channel)
+{
+    countdown_tick(p, remaining);
+    countdown_line line = {0};
+    const ml_font *f = p->font;
+    const char *required = text[0] == '-' ? "-:" : strchr(text, 'd') ? "0123456789:d " : "0123456789:";
+    const bool eligible = f && f->role != ML_FONT_ICONS && ml_font_covers(f, required);
+    CHECK(eligible, "reported face can draw every glyph for the expected shape as text");
+    CHECK(p->scale >= 256 && p->scale % 256 == 0, "whole-pixel case reports an integral scale");
+    if (!eligible || p->scale < 256 || p->scale % 256) return line;
+
+    const int z = p->scale / 256;
+    int cell = 0;
+    if (text[0] != '-') {
+        for (int d = '0'; d <= '9'; d++) {
+            const int width = f->widths[d - f->first];
+            if (width > cell) cell = width;
+        }
+    }
+    const int len = (int)strlen(text);
+    for (int i = 0; i < len; i++) {
+        const int slot = text[i] >= '0' && text[i] <= '9' ? cell : f->widths[text[i] - f->first];
+        line.edge[i + 1] = line.edge[i] + (slot + (i + 1 < len ? f->gap : 0)) * z;
+    }
+    const ml_rect box = p->w.rect;
+    const int width = line.edge[len], height = f->height * z;
+    int x = box.x, y = box.y;
+    if (p->w.align == ML_ALIGN_RIGHT) x += box.w - width;
+    if (p->w.align == ML_ALIGN_CENTER) x += (box.w - width) / 2;
+    if (p->w.valign == ML_VALIGN_BOTTOM) y += box.h - height;
+    if (p->w.valign == ML_VALIGN_MIDDLE) y += (box.h - height) / 2;
+    line.bounds = ML_RECT(x, y, width, height);
+
+    ml_canvas *ref = &p->reference;
+    ml_canvas_clear(ref, ml_black);
+    ml_canvas_push_clip(ref, box);
+    for (int i = 0; i < len; i++) {
+        const char ch[2] = {text[i], '\0'};
+        const int slot = line.edge[i + 1] - line.edge[i] - (i + 1 < len ? f->gap * z : 0);
+        const int pad = slot - f->widths[text[i] - f->first] * z;
+        ml_text_draw(ref, f, x + line.edge[i] + pad / 2, y, ch, ML_RGB(channel,channel,channel), p->scale);
+    }
+    ml_canvas_pop_clip(ref);
+    CHECK(same_canvas(&p->frame, ref, ref->w, ref->h), text);
+    return line;
+}
+
+static bool same_columns(const ml_canvas *a, int ax, const ml_canvas *b, int bx, int width)
+{
+    if (width < 0 || ax < 0 || bx < 0 || ax + width > a->w || bx + width > b->w || a->h != b->h)
+        return false;
+    for (int y = 0; y < a->h; y++) {
+        if (memcmp(a->px + y*a->w + ax, b->px + y*b->w + bx, (size_t)width * sizeof(ml_rgb)))
+            return false;
+    }
+    return true;
+}
+
+static void check_tick_cells(const countdown_probe *p, const countdown_line *line,
+                             const char *before, const char *after)
+{
+    for (int i = 0; after[i]; i++) {
+        const int x = line->bounds.x + line->edge[i];
+        const int width = line->edge[i + 1] - line->edge[i];
+        CHECK(same_columns(&p->frame, x, &p->last, x, width) == (before[i] == after[i]),
+              "only cells whose character changed have different pixels");
+    }
+}
+
+static void countdown_family_ticks(countdown_probe *p)
+{
+    group("countdown: stock minute and carry");
+    const int start = 86400 + hms(4,18,0);
+    const ml_font *first = NULL;
+    int scale = 0;
+    char previous[ML_FORMAT_LEN];
+    for (int r = start; r >= start - 61; r--) {
+        char text[ML_FORMAT_LEN];
+        snprintf(text, sizeof(text), "1d 04:%02d:%02d", r/60%60, r%60);
+        const countdown_line line = whole_tick(p, r, text, 255);
+        if (r == start) {
+            first = p->font;
+            scale = p->scale;
+            CHECK(first && !strcmp(first->family, "display-thin"), "stock family retained");
+        } else {
+            CHECK(p->font == first && p->scale == scale, "family cut and scale hold through rollover");
+            check_tick_cells(p, &line, previous, text);
+        }
+        CHECK(line.bounds.w <= p->w.rect.w && line.bounds.h <= p->w.rect.h,
+              "the complete tabular run fits without relying on the widget clip");
+        strcpy(previous, text);
+    }
+    whole_tick(p, 86400 + hms(4,17,24), "1d 04:17:24", 255);
+    const countdown_line line = whole_tick(p, 4*86400 + hms(4,17,24), "4d 04:17:24", 255);
+    CHECK(p->font == first && p->scale == scale, "changing the first digit keeps the same cut");
+    check_tick_cells(p, &line, "1d 04:17:24", "4d 04:17:24");
+}
+
+static void countdown_pinned(countdown_probe *p)
+{
+    group("countdown: pinned cuts, families and proportional controls");
+    const ml_font *thin11 = ml_font_find("display-thin11");
+    countdown_box(p, "display-thin11", ML_RECT(5,3,124,27), false);
+    p->w.align = ML_ALIGN_RIGHT;
+    p->w.valign = ML_VALIGN_BOTTOM;
+    p->w.scale = 2;
+    whole_tick(p, hms(14,11,14), "14:11:14", 255);
+    const countdown_line line = whole_tick(p, hms(11,11,14), "11:11:14", 255);
+    CHECK(p->font == thin11 && p->scale == 512 && line.bounds.w == 118 &&
+          line.bounds.x == 11 && line.bounds.y == 8, "2x pinned right/bottom run");
+    check_tick_cells(p, &line, "14:11:14", "11:11:14");
+
+    countdown_box(p, "display-thin", ML_RECT(0,0,59,11), false);
+    whole_tick(p, hms(11,11,11), "11:11:11", 255);
+    const ml_font *pin = p->font;
+    CHECK(pin && !strcmp(pin->family, "display-thin") && p->scale == 256, "family at 1x");
+    p->w.scale = 2;
+    const countdown_line doubled = whole_tick(p, hms(11,11,11), "11:11:11", 255);
+    CHECK(p->font == pin && p->scale == 512 && doubled.bounds.w > p->w.rect.w,
+          "pin multiplies the same cut even when cropped");
+
+    /* Both non-countdown widgets keep their colons at x=10 and 23, not 18 and 39. */
+    countdown_box(p, "display-thin11", ML_RECT(0,0,64,11), false);
+    ml_widget control = p->w;
+    strcpy(control.text, "11:11:11");
+    strcpy(control.format, "%H:%M:%S");
+    p->m.now.hour = p->m.now.minute = p->m.now.second = 11;
+    ml_canvas_clear(&p->reference, ml_black);
+    const int prop_x[] = {0,5,10,13,18,23,26,31};
+    for (int i = 0; control.text[i]; i++) {
+        const char glyph[2] = {control.text[i], 0};
+        ml_text_draw(&p->reference, thin11, prop_x[i], 0, glyph, ml_white, 256);
+    }
+    CHECK(ml_text_width(thin11, control.text, 256) == 35, "ordinary digits still advance 35 pixels");
+    for (int i = 0; i < 2; i++) {
+        control.type = i ? ML_W_CLOCK : ML_W_TEXT;
+        ml_canvas_clear(&p->frame, ml_black);
+        ml_render_widget(&control, &p->m, &p->frame);
+        CHECK(same_canvas(&p->frame, &p->reference, p->frame.w, p->frame.h),
+              "ordinary text and clock keep proportional placements");
+    }
+}
+
+/* A horizontal white stroke with equal partial edges and a solid interior.
+ * Inverse gamma determines the edge value, not linear RGB 128. */
+static bool fractional_stroke(const ml_canvas *c, int y, int left, int right)
+{
+    const ml_rgb a = ml_canvas_get(c, left, y), b = ml_canvas_get(c, right, y);
+    if (a.r == 0 || a.r == 255 || a.r != a.g || a.r != a.b || memcmp(&a, &b, sizeof(a))) return false;
+    for (int x = left + 1; x < right; x++) {
+        const ml_rgb v = ml_canvas_get(c, x, y);
+        if (v.r != 255 || v.g != 255 || v.b != 255) return false;
+    }
+    return true;
+}
+
+static void countdown_fractional(countdown_probe *p)
+{
+    group("countdown: fractional cells and containment");
+    const ml_font *thin8 = ml_font_find("display-thin8");
+    countdown_box(p, "display-thin8", ML_RECT(0,0,80,12), false);
+    whole_tick(p, hms(4,4,2), "04:04:02", 255);
+    const ml_tabular_metrics m = ml_text_measure_tabular(thin8, "04:04:02");
+    ml_canvas *ref = &p->reference, *frame = &p->frame;
+    ml_canvas_clear(ref, ml_black);
+    CHECK(m.width_1x == 47 && m.digit_cell == 6 &&
+          ml_text_draw_tabular(ref, thin8, 0, 0, "04:04:02", ml_white, 256, m.digit_cell) == 47 &&
+          same_canvas(frame, ref, ref->w, ref->h), "native tabular API advances and draws the reference line");
+    p->w.fit = p->w.has_smooth = p->w.smooth = true;
+    countdown_tick(p, hms(4,4,4));
+    CHECK(p->font == thin8 && p->scale == 384, "thin8 fits at exactly 1.5x");
+    ml_canvas_clear(ref, ml_black);
+    CHECK(ml_text_draw(ref, thin8, 0, 0, "04:04:04", ml_white, 384) == 71 &&
+          same_canvas(frame, ref, ref->w, ref->h), "all-widest fractional line equals the legacy blit");
+    CHECK(fractional_stroke(frame, 3, 46, 49), "second colon retains the continuous Q8 pen");
+    countdown_tick(p, hms(4,4,2));
+    CHECK(p->font == thin8 && p->scale == 384 && fractional_stroke(frame, 9, 62, 69) &&
+          ml_canvas_get(frame, 61, 9).r == 0 && ml_canvas_get(frame, 70, 9).r == 0,
+          "narrow final digit is centered at its fractional origin");
+    ml_canvas_clear(ref, ml_black);
+    CHECK(ml_text_draw_tabular(ref, thin8, 0, 0, "04:04:02", ml_white, 384, m.digit_cell) == 71 &&
+          fractional_stroke(ref, 9, 62, 69), "fractional primitive rounds only the final advance");
+
+    const ml_font *thin11 = ml_font_find("display-thin11");
+    countdown_box(p, "display-thin11", ML_RECT(0,0,65,22), true);
+    p->w.has_smooth = p->w.smooth = true;
+    countdown_tick(p, hms(11,11,11));
+    CHECK(p->font == thin11 && p->scale == 282, "width, not height, limits smooth Fit");
+    countdown_tick(p, hms(14,14,14));
+    CHECK(p->font == thin11 && p->scale == 282 && same_columns(frame, 0, &p->last, 0, 9) &&
+          !same_canvas(frame, &p->last, frame->w, frame->h), "wide digits do not resize the smooth line");
+    p->w.smooth = false;
+    for (int width = 117; width <= 118; width++) {
+        p->w.rect.w = width;
+        whole_tick(p, hms(14,14,14), "14:14:14", 255);
+        CHECK(p->font == thin11 && p->scale == (width == 117 ? 256 : 512), "blocky 2x threshold");
+    }
+    p->w.rect.w = 58;  /* A narrower cut would fit. This supported exact cut stays pinned. */
+    const countdown_line clipped = whole_tick(p, hms(14,14,14), "14:14:14", 255);
+    CHECK(p->font == thin11 && clipped.bounds.w == 59, "minimum scale can clip an exact Fit");
+
+    p->w.rect = ML_RECT(0,0,96,15);
+    p->w.smooth = true;
+    countdown_tick(p, hms(14,14,14));
+    ml_canvas_clear(ref, ml_black);
+    CHECK(p->font == thin11 && p->scale == 349 && ml_canvas_get(frame, 80, 8).r > 0 &&
+          ml_text_draw_tabular(ref, thin11, 0, 0, "14:14:14", ml_white, 349, 8) == 80,
+          "logical advance 80 still inks an 81st pixel");
+    p->w.align = ML_ALIGN_RIGHT;
+    countdown_tick(p, hms(14,14,14));
+    ml_canvas_clear(ref, ml_black);
+    for (int y = 0; y < ref->h; y++)
+        memcpy(ref->px + y*ref->w + 15, p->last.px + y*p->last.w, 81 * sizeof(ml_rgb));
+    CHECK(ml_canvas_get(frame, 95, 8).r > 0 && same_canvas(frame, ref, ref->w, ref->h),
+          "right alignment translates all 81 columns by 15");
+    p->w.align = ML_ALIGN_LEFT;
+    ml_canvas_push_clip(frame, ML_RECT(0,0,80,15));
+    countdown_tick(p, hms(14,14,14));
+    ml_canvas_pop_clip(frame);
+    CHECK(same_columns(frame, 0, &p->last, 15, 80) && ink_right(frame, frame->w, frame->h) < 80,
+          "real 80px parent clip removes the fringe and preserves the intersection");
+}
+
+static void countdown_fallbacks(countdown_probe *p)
+{
+    group("countdown: Auto, incomplete cuts and clipping");
+    const struct { const char *name; int w, h; bool automatic, smooth; } cases[] = {
+        {"display-thin6",128,12,false,false}, {"display-thin6",128,12,true,false},
+        {"display-thin12",128,12,false,false},
+        {"micro7",23,7,false,false}, {"wx16",20,16,true,false}, {"display-thin11",20,4,true,true}
+    };
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); i++) {
+        countdown_box(p, cases[i].name, ML_RECT(0,0,cases[i].w,cases[i].h), true);
+        p->w.auto_font = cases[i].automatic;
+        p->w.has_smooth = p->w.smooth = cases[i].smooth;
+        whole_tick(p, hms(11,11,11), "11:11:11", 255);
+        const ml_font *cut = p->font;
+        const int scale = p->scale;
+        const countdown_line line = whole_tick(p, hms(14,14,14), "14:14:14", 255);
+        const int rows = ink_rows(&p->frame, p->frame.w, p->frame.h);
+        CHECK(p->font == cut && p->scale == scale && rows > 0, "fallback is stable and visible");
+        if (i == 0) CHECK(cut == ml_font_find("display-thin6") && scale == 512 && rows == 10,
+                          "named 6-row cut doubles its 5 ink rows");
+        if (i == 1) CHECK(rows == p->w.rect.h, "Auto fills all 12 rows, beating the 10-row preference");
+        if (i == 2) CHECK(cut == ml_font_find("display-thin12") && scale == 256 && rows == 11,
+                          "a native 12-row cut is eligible but inks only 11 of those rows");
+        if (cases[i].h == 4) {
+            CHECK(line.bounds.w > p->w.rect.w && line.bounds.h > p->w.rect.h && rows <= p->w.rect.h,
+                  "too-small box shows the clipped intersection, not a shrunken or blank line");
+            for (int j = 0; cut && j < ml_font_count(); j++) {
+                const ml_font *f = ml_font_at(j);
+                if (f->role != ML_FONT_ICONS && ml_font_covers(f, "0123456789:"))
+                    CHECK(cut->height <= f->height, "no shorter eligible clipped face was skipped");
+            }
+        }
+    }
+}
+
+static void countdown_boundaries(countdown_probe *p)
+{
+    group("countdown: shape changes, placeholder and expiry");
+    countdown_box(p, "display-thin11", ML_RECT(4,2,100,15), false);
+    p->w.align = ML_ALIGN_CENTER;
+    p->w.valign = ML_VALIGN_MIDDLE;
+    const struct { int remaining; const char *text; int width, x, channel; } cases[] = {
+        {10*86400, "10d 00:00:00",89,9,255}, {10*86400-1, "9d 23:59:59",80,14,255},
+        {10*86400-2, "9d 23:59:58",80,14,255}, {86400, "1d 00:00:00",80,14,255},
+        {86399, "23:59:59",59,24,255}, {86398, "23:59:58",59,24,255},
+        {1, "00:00:01",59,24,255}, {0, "00:00:00",59,24,90},
+        {-1, "00:00:00",59,24,255}, {-2, "00:00:00",59,24,90}
+    };
+    const ml_font *thin11 = ml_font_find("display-thin11");
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); i++) {
+        const countdown_line line = whole_tick(p, cases[i].remaining, cases[i].text, cases[i].channel);
+        CHECK(p->font == thin11 && p->scale == 256 && line.bounds.x == cases[i].x &&
+              line.bounds.w == cases[i].width && line.bounds.y == 4, "only a shape change recenters");
+    }
+    p->w.until_s = 0;
+    const countdown_line dash = whole_tick(p, 123, "--:--:--", 90);
+    CHECK(dash.bounds.x == 36 && dash.bounds.y == 4 && dash.bounds.w == 35, "unset target: literal dashes");
+    p->w.until_s = countdown_deadline;
+    p->m.now.valid = false;
+    whole_tick(p, 123, "--:--:--", 90);
+    CHECK(same_canvas(&p->frame, &p->last, p->frame.w, p->frame.h), "unsynced and unset are identical");
+
+    p->m.now.valid = true;
+    const ml_widget original = p->w;
+    whole_tick(p, 86400, "1d 00:00:00", 255);
+    countdown_box(p, "display-thin", ML_RECT(0,0,64,12), true);
+    whole_tick(p, 4, "00:00:04", 255);
+    p->w = original;
+    whole_tick(p, 86400, "1d 00:00:00", 255);
+    CHECK(p->font == thin11 && p->scale == 256, "return to original cut after another shape/style");
+}
+
+static void test_countdown_typography(void)
+{
+    group("countdown typography");
+    /* Extra black margin lets the oracle detect drawing outside the widget.
+     * The stock widget geometry is unchanged; there is no second ticking clock. */
+    static const char doc[] =
+        "{\"canvas\":{\"width\":136,\"height\":32},\"background\":\"#000000\","
+        "\"widgets\":[{\"type\":\"countdown\",\"rect\":[0,7,64,18],\"until\":1798761600,"
+        "\"font\":\"display-thin\",\"fit\":true,\"align\":\"center\",\"valign\":\"middle\",\"color\":\"#FFFFFF\"}]}";
+    ml_layout l;
+    if (!ml_layout_parse(doc, sizeof(doc)-1, &l, NULL) || l.count != 1) {
+        CHECK(false, "isolated countdown fixture parses");
+        return;
+    }
+    countdown_probe p = {.w = l.widgets[0], .m.now.valid = true};
+    ml_rgb pixels[3][136*32];
+    ml_canvas_init(&p.frame, l.w, l.h, pixels[0]);
+    ml_canvas_init(&p.last, l.w, l.h, pixels[1]);
+    ml_canvas_init(&p.reference, l.w, l.h, pixels[2]);
+    countdown_family_ticks(&p);
+    countdown_pinned(&p);
+    countdown_fractional(&p);
+    countdown_fallbacks(&p);
+    countdown_boundaries(&p);
+}
+
 static bool px_black(ml_rgb p)
 {
     return p.r == 0 && p.g == 0 && p.b == 0;
@@ -3004,6 +3371,7 @@ int main(void)
     test_ffi();
     test_display_settings();
     test_countdown();
+    test_countdown_typography();
     test_weather_rows();
     test_precip();
     test_wind();

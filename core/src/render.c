@@ -22,6 +22,22 @@
 
 /* ------------------------------------------------------------- utilities */
 
+typedef struct {
+    const char *text, *repertoire;  /* width/slots vs. required glyphs for coverage and ink */
+    bool tabular;
+} font_sample;
+
+typedef struct {
+    const ml_font *font;
+    int scale_q8;
+    ml_tabular_metrics metrics;
+} font_choice;
+
+static const char *required_glyphs(const font_sample *sample)
+{
+    return sample->repertoire ? sample->repertoire : sample->text;
+}
+
 static const ml_font *pick_font(const char *name, const char *fallback_name)
 {
     const ml_font *f = NULL;
@@ -34,7 +50,7 @@ static const ml_font *pick_font(const char *name, const char *fallback_name)
 /*
  * Whether f may stand in for a font the box cannot hold.
  *
- * Icon sets are refused by role, not by coverage. wx16 carries exactly the ten
+ * Icon sets are refused by role, not by coverage. wx16 includes all ten
  * digit codepoints, so "23" is inside its coverage and no measurement of its
  * bitmaps reveals that the glyphs are weather pictograms. Only the declared role
  * separates a numeral from a rain cloud.
@@ -94,12 +110,14 @@ static const ml_font *family_fit(const ml_font *want, const char *sample, int bo
  * widen: a word asked of a clock face would draw nothing, and a list widget
  * with no single string to measure needs a full text font.
  */
-static const ml_font *fit_font(const ml_font *want, const char *sample, int box_h)
+static const ml_font *fit_font(const ml_font *want, const font_sample *sample, int box_h)
 {
-    if (!want) return ml_font_default();
-    if (want->height <= box_h) return want;
+    if (!want) return NULL;
+    const char *glyphs = required_glyphs(sample);
+    if (want->height <= box_h && (!sample->repertoire || can_stand_in(want, glyphs)))
+        return want;
 
-    const ml_font *kin = family_fit(want, sample, box_h);
+    const ml_font *kin = family_fit(want, glyphs, box_h);
     if (kin) return kin;
 
     const ml_font *best     = NULL;
@@ -107,7 +125,7 @@ static const ml_font *fit_font(const ml_font *want, const char *sample, int box_
 
     for (int i = 0; i < ml_font_count(); i++) {
         const ml_font *f = ml_font_at(i);
-        if (!can_stand_in(f, sample)) continue;
+        if (!can_stand_in(f, glyphs)) continue;
 
         if (!shortest || f->height < shortest->height) shortest = f;
         if (f->height > box_h) continue;
@@ -116,11 +134,11 @@ static const ml_font *fit_font(const ml_font *want, const char *sample, int box_
 
     if (best)     return best;
     if (shortest) return shortest;
-    return want;
+    return sample->repertoire ? NULL : want;
 }
 
 /*
- * Largest scale of f that keeps sample inside the box, on both axes, in q8.
+ * Largest scale of a line of native width unit_w that fits both axes, in q8.
  *
  * Height alone used to decide this, which was fine while every fit widget held
  * one short string and wrong as soon as one did not: a 64 by 32 clock box put
@@ -130,26 +148,21 @@ static const ml_font *fit_font(const ml_font *want, const char *sample, int box_
  * is exactly linear in scale before its final rounding, so the widest scale
  * that still fits is a division rather than a search, and fractional scales
  * anti-alias, so a box growing one pixel grows the text by a fraction of a
- * pixel instead of leaving it parked until the next whole multiple. A NULL or
- * empty sample means the caller has no single string to fit, and only the
- * height is used.
+ * pixel instead of leaving it parked until the next whole multiple. A zero
+ * width means there is no single line to fit; only height is used.
  *
- * Smooth fonts may scale below 1x, which is how a single high-resolution
- * source face covers the full useful size range. Blocky fonts are still
+ * Only faces authored for downscaling may shrink below 1x. Blocky fits are
  * floored to whole multiples by widget_scale().
  */
-static int fit_scale(const ml_font *f, const char *sample, int box_w, int box_h)
+static int fit_scale(const ml_font *f, int unit_w, int box_w, int box_h)
 {
     if (!f || f->height <= 0) return ML_SCALE_1X;
 
     int s = box_h * ML_SCALE_1X / f->height;
 
-    if (sample && *sample && box_w > 0) {
-        const int unit = ml_text_width(f, sample, ML_SCALE_1X);
-        if (unit > 0) {
-            const int by_width = box_w * ML_SCALE_1X / unit;
-            if (by_width < s) s = by_width;
-        }
+    if (unit_w > 0 && box_w > 0) {
+        const int by_width = box_w * ML_SCALE_1X / unit_w;
+        if (by_width < s) s = by_width;
     }
 
     const int minimum = f->downscale ? ML_SCALE_MIN : ML_SCALE_1X;
@@ -173,9 +186,9 @@ static int clamp_scale(int s)
  * designer grow the text in it one pixel at a time. Otherwise the layout's own
  * whole-pixel scale stands, and the box is just a box.
  */
-static int widget_scale(const ml_widget *w, const ml_font *f, const char *sample)
+static int widget_scale(const ml_widget *w, const ml_font *f, int unit_w)
 {
-    int s = w->fit ? fit_scale(f, sample, w->rect.w, w->rect.h)
+    int s = w->fit ? fit_scale(f, unit_w, w->rect.w, w->rect.h)
                    : (w->scale > 0 ? w->scale : 1) * ML_SCALE_1X;
     /*
      * A blocky render never anti-aliases: a box-derived scale floors to a
@@ -191,22 +204,37 @@ static int widget_scale(const ml_widget *w, const ml_font *f, const char *sample
     return clamp_scale(s);
 }
 
-/* Whether f at this q8 scale draws sample entirely inside the box. Compared
- * in q8, before any rounding to whole pixels. */
-static bool scale_fits(const ml_font *f, const char *sample, int s,
-                       const ml_rect *box)
-{
-    if (!f) return false;
-    if (f->height * s > box->h * ML_SCALE_1X) return false;
-    return ml_text_width(f, sample, s) <= box->w;
-}
-
 /* A q8 scale applied to a pixel count, rounded to whole pixels. Decorative
  * chrome (bullets, strike-throughs, gaps) lives in whole pixels; only the
  * text itself tracks the fractional scale exactly. */
 static int px_of(int v, int scale_q8)
 {
     return (v * scale_q8 + 128) >> 8;
+}
+
+/* Outward extent: even the last partial pixel belongs to a numeric cell. */
+static int extent_px(int unit, int s)
+{
+    return (unit * s + ML_SCALE_1X - 1) / ML_SCALE_1X;
+}
+
+static bool scale_fits(const ml_font *f, int unit_w, int s, const ml_rect *box, bool tabular)
+{
+    if (f->height * s > box->h * ML_SCALE_1X) return false;
+    return tabular ? unit_w * s <= box->w * ML_SCALE_1X : px_of(unit_w, s) <= box->w;
+}
+
+/* Compare pinned candidates at 1x. Apply the author's pin only to the winner. */
+static font_choice font_candidate(const ml_widget *w, const ml_font *f,
+                                  const font_sample *sample, bool need_width)
+{
+    font_choice c = {.font = f, .scale_q8 = ML_SCALE_1X};
+    if (need_width && sample->text) {
+        if (sample->tabular) c.metrics = ml_text_measure_tabular(f, sample->text);
+        else c.metrics.width_1x = ml_text_width(f, sample->text, ML_SCALE_1X);
+    }
+    if (w->fit) c.scale_q8 = widget_scale(w, f, c.metrics.width_1x);
+    return c;
 }
 
 /* The scale itself as a whole-pixel count, for chrome sized in scales. */
@@ -267,74 +295,50 @@ static int sample_ink_rows(const ml_font *f, const char *sample)
  * Ties go to the font the layout actually named. Choosing the size is a service;
  * quietly overruling a deliberate choice for no gain is not.
  */
-static const ml_font *best_font(const ml_widget *w, const ml_font *want,
-                                const char *sample, int *scale_out)
+static font_choice best_font(const ml_widget *w, font_choice want, const font_sample *sample)
 {
-    /* Candidates are compared at the fit-derived scale, or at 1x when the
-     * layout pins the scale: see family_pick for why the pin may not filter. */
-    const int        want_s = w->fit ? widget_scale(w, want, sample) : ML_SCALE_1X;
-    const ml_font *best     = want;
-    int            best_h   = scale_fits(want, sample, want_s, &w->rect)
-                                  ? sample_ink_rows(want, sample) * want_s
-                                  : -1;
-
-    const ml_font *shortest = NULL;
+    const char *glyphs = required_glyphs(sample);
+    font_choice best = {0}, shortest = {0};
+    int best_ink = -1;
 
     for (int i = 0; i < ml_font_count(); i++) {
         const ml_font *f = ml_font_at(i);
-        if (!can_stand_in(f, sample)) continue;
-
-        if (!shortest || f->height < shortest->height) shortest = f;
-        if (f == want) continue;
-
-        const int s = w->fit ? widget_scale(w, f, sample) : ML_SCALE_1X;
-        if (!scale_fits(f, sample, s, &w->rect)) continue;
-
-        const int h = sample_ink_rows(f, sample) * s;
-        if (h > best_h) {
-            best   = f;
-            best_h = h;
+        const bool preferred = f == want.font;
+        const bool eligible = can_stand_in(f, glyphs);
+        /* Ordinary text can explicitly name any face. A countdown cannot
+         * use pictograms or a face missing a digit, even as the Auto seed. */
+        if (!eligible && (sample->repertoire || !preferred)) continue;
+        const font_choice c = preferred ? want : font_candidate(w, f, sample, true);
+        if (eligible && (!shortest.font || f->height < shortest.font->height)) shortest = c;
+        if (!scale_fits(f, c.metrics.width_1x, c.scale_q8, &w->rect, sample->tabular)) continue;
+        const int ink = sample_ink_rows(f, glyphs) * c.scale_q8;
+        if (ink > best_ink || (ink == best_ink && preferred)) {
+            best = c;
+            best_ink = ink;
         }
     }
 
-    /*
-     * Nothing fits, the named font included. Fall to the shortest font that
-     * can carry this string, drawn at the widget's scale and clipped: a box
-     * this size is going to clip something, and clipping the least of the
-     * smallest is the readable end of a bad situation.
-     */
-    if (best_h < 0 && shortest) best = shortest;
-
-    *scale_out = widget_scale(w, best, sample);
-    return best ? best : want;
+    if (best.font) return best;
+    if (shortest.font) return shortest;  /* none fit: minimize clipping */
+    return sample->repertoire ? (font_choice){0} : want;
 }
 
-static const ml_font *family_pick(const ml_widget *w, const char *family,
-                                  const char *sample, int *scale_out)
+static font_choice family_pick(const ml_widget *w, const char *family, const font_sample *sample)
 {
-    const ml_font *best     = NULL;   /* fills the box best, ties to the taller */
-    const ml_font *shortest = NULL;
-    const ml_font *tallest  = NULL;   /* the biggest cut the family carries */
-    const ml_font *unscaled = NULL;   /* tallest cut that fits the box at 1x */
-    int            best_rows = -1;
+    const char *glyphs = required_glyphs(sample);
+    font_choice best = {0}, shortest = {0}, unscaled = {0};
+    int tallest = 0, best_rows = -1;
 
     for (int i = 0; i < ml_font_count(); i++) {
         const ml_font *f = ml_font_at(i);
         if (strcmp(f->family, family) != 0) continue;
-        if (!can_stand_in(f, sample)) continue;
+        if (!can_stand_in(f, glyphs)) continue;
 
-        if (!shortest || f->height < shortest->height) shortest = f;
-        if (!tallest  || f->height > tallest->height)  tallest  = f;
-
-        /*
-         * Candidates are compared at the fit-derived scale, or at 1x when the
-         * layout pins the scale. A pinned scale multiplies the chosen cut
-         * afterwards; it must not filter here, or every step of the Scale
-         * slider picks a different face, and the step where no cut fits at
-         * the pinned scale comes out *smaller* than the one before it.
-         */
-        const int s = w->fit ? widget_scale(w, f, sample) : ML_SCALE_1X;
-        if (!scale_fits(f, sample, s, &w->rect)) continue;
+        const font_choice c = font_candidate(w, f, sample, true);
+        if (!shortest.font || f->height < shortest.font->height) shortest = c;
+        if (f->height > tallest) tallest = f->height;
+        const int s = c.scale_q8;
+        if (!scale_fits(f, c.metrics.width_1x, s, &w->rect, sample->tabular)) continue;
 
         /*
          * Ranked by how much of the box the cut's own cell takes, not by how
@@ -343,13 +347,12 @@ static const ml_font *family_pick(const ml_widget *w, const char *family,
          * descenders to use or not.
          */
         const int rows = f->height * s;
-        if (rows > best_rows || (rows == best_rows && best && f->height > best->height)) {
-            best      = f;
+        if (rows > best_rows || (rows == best_rows && f->height > best.font->height)) {
+            best      = c;
             best_rows = rows;
         }
-        if (s == ML_SCALE_1X && f->height <= w->rect.h &&
-            (!unscaled || f->height > unscaled->height)) {
-            unscaled = f;
+        if (s == ML_SCALE_1X && (!unscaled.font || f->height > unscaled.font->height)) {
+            unscaled = c;
         }
     }
 
@@ -360,22 +363,10 @@ static const ml_font *family_pick(const ml_widget *w, const char *family,
      * are two percent of a line, not a reason to re-cut it. A pinned scale is
      * the author's, so it takes the loop's answer, which is that same cut.
      */
-    if (w->fit && unscaled && (!tallest || w->rect.h <= tallest->height)) {
-        *scale_out = ML_SCALE_1X;
-        return unscaled;
-    }
+    if (w->fit && unscaled.font && w->rect.h <= tallest) return unscaled;
 
-    /* The box is smaller than every cut at 1x: draw the shortest clipped,
-     * the readable end of a bad situation. */
-    if (!best) best = shortest;
-
-    /* NULL when no cut can carry the string at all, so the caller can fall
-     * back to its own default rather than rendering in a style the layout
-     * never asked for. */
-    if (!best) return NULL;
-
-    *scale_out = widget_scale(w, best, sample);
-    return best;
+    /* No fit: shortest clipped. No eligible kin: let the caller try its default. */
+    return best.font ? best : shortest;
 }
 
 /*
@@ -386,29 +377,28 @@ static const ml_font *family_pick(const ml_widget *w, const char *family,
  * which clip each row with an ellipsis by design: fitting those to their longest
  * entry would punish every row for one long title.
  */
-static const ml_font *choose_font(const ml_widget *w, const char *fallback,
-                                  const char *sample, int *scale_out)
+static font_choice select_font(const ml_widget *w, const char *fallback, const font_sample *sample)
 {
-    /* A named family resolves to its best cut for this box; a named cut, or
-     * nothing usable at all, takes the exact path. A family that cannot carry
-     * the string falls through to the exact path too, so an agenda naming a
-     * digits-only family gets the body fallback, not digit stumps. */
-    const ml_font *f;
-    if (ml_font_is_family(w->font)) {
-        f = family_pick(w, w->font, sample, scale_out);
-        if (f) {
-            if (w->auto_font && sample && *sample) {
-                return best_font(w, f, sample, scale_out);
-            }
-            return f;
-        }
+    const bool rank_ink = w->auto_font && sample->text && *sample->text;
+    font_choice c = {0};
+    if (ml_font_is_family(w->font)) c = family_pick(w, w->font, sample);
+    if (!c.font) {
+        const ml_font *f = fit_font(pick_font(w->font, fallback), sample, w->rect.h);
+        if (!f) return c;
+        c = font_candidate(w, f, sample, w->fit || rank_ink || sample->repertoire);
     }
+    if (rank_ink) c = best_font(w, c, sample);
+    if (!w->fit && c.font) c.scale_q8 = widget_scale(w, c.font, c.metrics.width_1x);
+    return c;
+}
 
-    f = fit_font(pick_font(w->font, fallback), sample, w->rect.h);
-    *scale_out = widget_scale(w, f, sample);
-
-    if (w->auto_font && sample && *sample) return best_font(w, f, sample, scale_out);
-    return f;
+static const ml_font *choose_font(const ml_widget *w, const char *fallback,
+                                  const char *text, int *scale_out)
+{
+    const font_sample sample = {text, NULL, false};
+    const font_choice c = select_font(w, fallback, &sample);
+    *scale_out = c.scale_q8;
+    return c.font;
 }
 
 /*
@@ -1038,10 +1028,22 @@ static bool sample_countdown(const ml_widget *w, const ml_model *m,
     return false;
 }
 
+static font_choice resolve_countdown(const ml_widget *w, const ml_model *m,
+                                     char *buf, size_t n, bool *placeholder_out)
+{
+    const bool placeholder = sample_countdown(w, m, buf, n);
+    const char *glyphs = placeholder ? "-:" : strchr(buf, 'd') ? "0123456789:d " : "0123456789:";
+    const font_sample sample = {buf, glyphs, !placeholder};
+    if (placeholder_out) *placeholder_out = placeholder;
+    return select_font(w, "display24", &sample);
+}
+
 static void draw_countdown_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
 {
     char buf[TEXT_BUF];
-    const bool placeholder = sample_countdown(w, m, buf, sizeof(buf));
+    bool placeholder;
+    const font_choice choice = resolve_countdown(w, m, buf, sizeof(buf), &placeholder);
+    if (!choice.font) return;
 
     ml_rgb color = w->color;
     if (placeholder) {
@@ -1053,12 +1055,12 @@ static void draw_countdown_w(const ml_widget *w, const ml_model *m, ml_canvas *c
         if (!(m->now.second & 1)) color = dim(w->color);
     }
 
-    int sc = ML_SCALE_1X;
-    const ml_font *f = choose_font(w, "display24", buf, &sc);
-    int tw = ml_text_width(f, buf, sc);
-    int x  = align_x(w->align, w->rect, tw);
-    int y  = valign_y(w->valign, w->rect, ml_text_height(f, sc));
-    ml_text_draw(c, f, x, y, buf, color, sc);
+    const int sc = choice.scale_q8;
+    const int tw = placeholder ? px_of(choice.metrics.width_1x, sc)
+                               : extent_px(choice.metrics.width_1x, sc);
+    const int th = placeholder ? ml_text_height(choice.font, sc) : extent_px(choice.font->height, sc);
+    ml_text_draw_tabular(c, choice.font, align_x(w->align, w->rect, tw),
+                         valign_y(w->valign, w->rect, th), buf, color, sc, choice.metrics.digit_cell);
 }
 
 static void draw_icon_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
@@ -1075,8 +1077,9 @@ static void draw_icon_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
      * auto_font loose here would answer "which font can draw '3'?" with display-thin9
      * and quietly put the numeral 3 where the rain icon belongs.
      */
-    const int sc = widget_scale(w, f, glyph);
-    int  gw = ml_text_width(f, glyph, sc);
+    const int unit_w = ml_text_width(f, glyph, ML_SCALE_1X);
+    const int sc = widget_scale(w, f, unit_w);
+    int  gw = px_of(unit_w, sc);
     int  x  = align_x(w->align, w->rect, gw);
     int  y  = valign_y(w->valign, w->rect, ml_text_height(f, sc));
 
@@ -1614,8 +1617,9 @@ static void draw_forecast_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
         if (bw <= 0) continue;
 
         char glyph[2] = {(char)('0' + wx_category(m->weather.days[i].code)), '\0'};
-        const int isc = fit_scale(icon_font, glyph, bw, w->rect.h * 3 / 5);
-        const int gw  = ml_text_width(icon_font, glyph, isc);
+        const int unit_w = ml_text_width(icon_font, glyph, ML_SCALE_1X);
+        const int isc = fit_scale(icon_font, unit_w, bw, w->rect.h * 3 / 5);
+        const int gw  = px_of(unit_w, isc);
         const int gh  = ml_text_height(icon_font, isc);
         ml_text_draw_pal(c, icon_font, bx0 + (bw - gw) / 2, w->rect.y, glyph,
                          pal, isc);
@@ -1799,10 +1803,12 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *m,
         sample_date(w, m, buf, sizeof(buf));
         f = choose_font(w, "display24", buf, &sc);
         break;
-    case ML_W_COUNTDOWN:
-        sample_countdown(w, m, buf, sizeof(buf));
-        f = choose_font(w, "display24", buf, &sc);
+    case ML_W_COUNTDOWN: {
+        const font_choice choice = resolve_countdown(w, m, buf, sizeof(buf), NULL);
+        f = choice.font;
+        sc = choice.scale_q8;
         break;
+    }
 
     case ML_W_WEATHER:
         sample_temp(m, buf, sizeof(buf));
@@ -1812,7 +1818,7 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *m,
         char glyph[2];
         f = pick_font(w->icon_set[0] ? w->icon_set : w->font, "wx16");
         if (!f || !sample_icon(w, m, glyph)) return NULL;
-        sc = widget_scale(w, f, glyph);
+        sc = widget_scale(w, f, w->fit ? ml_text_width(f, glyph, ML_SCALE_1X) : 0);
         break;
     }
     case ML_W_AGENDA:
@@ -1904,7 +1910,8 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *m,
         const int pad   = (slot >= 6) ? 1 : 0;
         const int bw    = slot - pad * 2;
         if (bw <= 0) return NULL;
-        const int isc   = fit_scale(icon_font, glyph, bw, w->rect.h * 3 / 5);
+        const int unit_w = ml_text_width(icon_font, glyph, ML_SCALE_1X);
+        const int isc   = fit_scale(icon_font, unit_w, bw, w->rect.h * 3 / 5);
         ml_widget row = *w;
         row.rect.w = bw;
         row.rect.y = w->rect.y + ml_text_height(icon_font, isc);

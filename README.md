@@ -343,6 +343,13 @@ clock box put `display16` at 2x on height and then drew 104px of `09:41` into
 height, because they clip each row with an ellipsis by design and fitting the
 whole widget to its longest entry would shrink every row to suit one long title.
 
+Countdowns reserve the widest digit in the selected cut for each decimal slot.
+Fit and Auto use the same slot widths every tick; the cut, scale, baseline and
+separators stay put as the digits change. An existing countdown may select a
+smaller cut to make room. It reflows only when the number of day digits changes,
+days appear or disappear, or `--:--:--` replaces a valid time (or vice versa).
+Clocks and ordinary text keep their proportional spacing.
+
 ### Letting the engine choose the font
 
 `"auto_font": true` picks the font as well as the size, out of those that can
@@ -360,9 +367,8 @@ Membership is decided by what a font can actually draw, not by the family it
 belongs to: a font is a candidate when it has a glyph for every character of
 the string, and when its `@role` is not an icon set. Coverage keeps the clock
 faces out of a label, and it means a new `.font` joins the right group on its
-own. The role is what coverage cannot supply, since an icon set carries the
-ten digits and nothing else: measure `wx16` however you like and no
-measurement reveals that its glyphs are rain clouds. Ties go to the font the
+own. The role is what coverage cannot supply: `wx16` covers the digits and
+colon, but those glyphs are weather symbols, not text. Ties go to the font the
 layout named, since choosing the size is a service and quietly overruling a
 deliberate choice for no gain is not.
 
