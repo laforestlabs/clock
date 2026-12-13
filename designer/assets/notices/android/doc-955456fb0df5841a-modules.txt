@@ -1,0 +1,2 @@
+com.getkeepsafe.relinker:relinker:1.4.5
+  Apache-2.0 — https://repo.maven.apache.org/maven2/com/getkeepsafe/relinker/relinker/1.4.5/relinker-1.4.5.pom

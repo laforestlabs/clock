@@ -33,7 +33,7 @@ designer/.dart_tool/
 designer/build/
 designer/.flutter-plugins
 designer/.flutter-plugins-dependencies
-designer/pubspec.lock
+# designer/pubspec.lock is release evidence for the Android notice catalogue.
 # Keep private projects and generated output from the retired editor local.
 jumpman_editor/
 font_designer/.dart_tool/

@@ -25,6 +25,7 @@ import 'device_preview.dart';
 import 'device_routes.dart';
 import 'device_screen.dart';
 import 'provider_credits.dart';
+import 'third_party_notices.dart';
 
 class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key, required this.devices});
@@ -409,6 +410,14 @@ class _DevicesScreenState extends State<DevicesScreen>
                 // gone by the time this runs.
                 value: () => unawaited(openWorkspace(context)),
                 child: const Text('Layout designer / simulator'),
+              ),
+              PopupMenuItem<VoidCallback>(
+                value: () => unawaited(Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ThirdPartyNotices(),
+                  ),
+                )),
+                child: const Text('Third-party notices'),
               ),
             ],
           ),

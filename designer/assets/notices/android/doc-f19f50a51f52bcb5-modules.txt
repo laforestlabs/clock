@@ -1,0 +1,14 @@
+org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.9.22
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-android-extensions-runtime/1.9.22/kotlin-android-extensions-runtime-1.9.22.pom
+
+org.jetbrains.kotlin:kotlin-parcelize-runtime:1.9.22
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-parcelize-runtime/1.9.22/kotlin-parcelize-runtime-1.9.22.pom
+
+org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/1.8.20/kotlin-stdlib-jdk7-1.8.20.pom
+
+org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.20
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/1.8.20/kotlin-stdlib-jdk8-1.8.20.pom
+
+org.jetbrains.kotlin:kotlin-stdlib:2.2.20
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.20/kotlin-stdlib-2.2.20.pom

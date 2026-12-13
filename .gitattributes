@@ -1,0 +1,4 @@
+# Offline catalogues verify original document bytes, including CRLF upstream.
+/designer/assets/notices/** -text
+/notices/firmware/*.txt -text
+/notices/android-maven/*.txt -text

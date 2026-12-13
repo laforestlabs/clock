@@ -410,6 +410,20 @@ before Flutter packs the assets into the APK. A stale bundle is therefore
 not possible, and a machine without ESP-IDF fails the build loudly rather
 than shipping an old image.
 
+**Distributing a standalone update:** run `tools/bundle_firmware.sh` from the
+repository root. Give recipients `firmware/build/release/smart-mirror-VERSION.zip`,
+not the bare `.bin`. The ZIP contains the application/OTA image (not a full
+flash image), `THIRD_PARTY_NOTICES.txt`, the original terms, attributions and
+corresponding certificate source under `notices/`, and `SHA256SUMS`. It opens
+offline without an Android app. The app includes the same firmware notices
+under **Devices → More → Third-party notices**. No firmware update is needed
+just to read them.
+
+Run `python3 -m tools.notice_bundle verify firmware/build/release/smart-mirror-VERSION.zip`
+to compare document and image hashes against the catalogue, or run
+`sha256sum -c SHA256SUMS` after extracting it. These checks detect a mismatch;
+they do not authenticate the publisher.
+
 The update travels over the Bluetooth link the app already holds. Neither a
 WiFi address nor the phone being on the mirror's network matters; the phone
 and mirror only need to remain within Bluetooth range. The transfer takes tens

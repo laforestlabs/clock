@@ -1,0 +1,5 @@
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.7.3/kotlinx-coroutines-android-1.7.3.pom
+
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.7.3
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.7.3/kotlinx-coroutines-core-jvm-1.7.3.pom

@@ -1536,6 +1536,25 @@ void main() {
         reason: 'a firmware that reports no mode is not the clock');
   });
 
+  testWidgets('offline notices open from an empty dashboard without Wi-Fi',
+      (tester) async {
+    final dashboard = _Dashboard()..browseError = StateError('Offline');
+    addTearDown(dashboard.registry.dispose);
+    await loadRegistry(tester, dashboard.registry);
+    await pumpHome(tester, dashboard.registry);
+    expect(find.text('No devices yet'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('More'));
+    await settleRoute(tester);
+    await tester.tap(find.text('Third-party notices'));
+    await settleRoute(tester);
+    expect(find.text('Flutter and package licences'), findsOneWidget);
+
+    await tester.pageBack();
+    await settleRoute(tester);
+    expect(find.text('No devices yet'), findsOneWidget);
+  });
+
   testWidgets('the local simulator stays a secondary destination',
       (tester) async {
     final dashboard = _Dashboard();

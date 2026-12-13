@@ -1,0 +1,65 @@
+Open Sans 1.10 — modified bitmap lettering in Mirror Designer and the mirror firmware
+
+MODIFICATIONS BY THE MIRROR PROJECT
+
+The two products distribute pixel drawings and compiled glyph tables derived
+from Open Sans. They do not distribute the Open Sans TrueType files. These are
+modified cuts, not fonts released by Google or Ascender.
+
+The project rasterized selected characters to one-bit pixels at fixed cell
+heights: Open Sans Bold for the display face (6–48 pixels), Open Sans Light for
+display-thin (6–24 pixels). It fitted the letters to a shorter descender
+reserve, aligned capitals to the baseline, corrected symmetry and spacing,
+distinguished confusable characters, and used a single-storey g. The smallest
+6- and 7-pixel cuts have hand-tuned hints. Review and pixel touch-ups repaired
+filled counters and weak stems. Display's tabular numerals come from Open Sans
+Semibold: they are aligned to cap height and share an advance with the clock's
+placeholder hyphen. These bitmap sources were compiled into renderable tables.
+
+The retained games' game8 face keeps lettering and punctuation from a
+display-thin8 cut in an eight-pixel cell. Its narrow score digits instead
+come from the project's separate micro7 pixel drawings; they are not Open Sans
+Semibold numerals.
+
+ORIGINAL TYPEFACE AND INPUTS
+
+Open Sans was designed by Steve Matteson at Ascender Corporation. The original
+TrueType name tables identify Ascender Corporation as manufacturer, Version
+1.10, and the licence as “Licensed under the Apache License, Version 2.0”.
+Open Sans is a trademark of Google and may be registered in certain
+jurisdictions. The following names, digitized-data credits and SHA-256 values
+identify the source files used for this lettering:
+
+OpenSans-Bold.ttf — Open Sans Bold, Version 1.10
+Digitized data copyright © 2010-2011, Google Corporation.
+SHA-256: 1a6bc6775358bfed0e4191b6f2c4d7d75d122f0c6e5a255f264ab455c67237b7
+
+OpenSans-Semibold.ttf — Open Sans Semibold, Version 1.10
+Digitized data copyright © 2011, Google Corporation.
+SHA-256: ccdf48c974c75a0bab64b6397c092a5366b799c723285985e40f4da67d74a7c2
+
+OpenSans-Light.ttf — Open Sans Light, Version 1.10
+Digitized data copyright © 2010-2011, Google Corporation.
+SHA-256: e3e50f083271bf2fda6909c759644b137e7dcf19af16ec053ff9d3dc6dcb9a16
+
+SOURCE AND LICENCE
+
+The input files and accompanying LICENSE.txt are from Fedora's
+open-sans-fonts-1.10-23.fc42 package, based on the static Google Fonts
+release. Fedora's packaging sets the embedding permission to installable.
+The accompanying full Apache License, Version 2.0 is the text in that package,
+not the OFL supplied with a later Open Sans release.
+
+Fedora package and designer credit:
+https://src.fedoraproject.org/rpms/open-sans-fonts/blob/f42/f/open-sans-fonts.spec
+Original typeface:
+https://fonts.google.com/specimen/Open+Sans
+Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+
+Project provenance: the font-generation journal records the Bold/Semibold
+and Light rasterizer invocations (out/font-journal/writes.jsonl, records 200
+and 216). The recipe is in tools/fontraster.py. The reviewed cuts in fonts/
+and the retained game lettering in gamekit/fonts/game8.font are the sources
+for the tables produced by tools/fontgen.py. The generation journal and its
+machine-specific details are not included in this distribution.

@@ -1,0 +1,2 @@
+androidx.datastore:datastore-preferences-external-protobuf:1.1.7
+  BSD-3-Clause — https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-external-protobuf/1.1.7/datastore-preferences-external-protobuf-1.1.7.pom

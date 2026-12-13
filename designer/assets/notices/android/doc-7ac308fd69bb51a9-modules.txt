@@ -1,0 +1,2 @@
+org.jetbrains:annotations:23.0.0
+  Apache-2.0 — https://repo.maven.apache.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.pom

@@ -1,0 +1,284 @@
+{
+  "entries": [
+    {
+      "documents": [
+        {
+          "file": "doc-4e9fdd16a0edc883-flutter-blue-plus-license.txt",
+          "sha256": "4e9fdd16a0edc883f133a5ef0158165c85fd1f88e93b2422e0f3c316d4cbd6d1",
+          "title": "FlutterBluePlus License 1.5"
+        },
+        {
+          "file": "doc-86127f4de3a2f8d4-flutter-blue-plus-bsd-notice.txt",
+          "sha256": "86127f4de3a2f8d499c4becbcdefadb542ef5d3155bfd8161f861dc71cf4f415",
+          "title": "Original BSD 3-Clause notice"
+        }
+      ],
+      "id": "flutter-blue-plus",
+      "scope": "android",
+      "summary": "Mirror Designer uses flutter_blue_plus for Bluetooth Low Energy. Copyright © 2026 Chip Weinberger. The package’s FlutterBluePlus License 1.5 and its separate legacy BSD notice are reproduced unchanged. The latter credits Paul DeMarco, Bosko Popovic, Charles Weinberger and Thomas Clark (2017–2024); it does not relicense the current package. For-profit use, including company development or testing, requires a commercial licence. Providing these notices does not establish eligibility or a commercial grant.\n\nSource: https://pub.dev/packages/flutter_blue_plus/versions/2.3.12",
+      "title": "FlutterBluePlus",
+      "version": "2.3.12"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-4e9fdd16a0edc883-flutter-blue-plus-license.txt",
+          "sha256": "4e9fdd16a0edc883f133a5ef0158165c85fd1f88e93b2422e0f3c316d4cbd6d1",
+          "title": "FlutterBluePlus License 1.5"
+        },
+        {
+          "file": "doc-86127f4de3a2f8d4-flutter-blue-plus-bsd-notice.txt",
+          "sha256": "86127f4de3a2f8d499c4becbcdefadb542ef5d3155bfd8161f861dc71cf4f415",
+          "title": "Original BSD 3-Clause notice"
+        }
+      ],
+      "id": "flutter-blue-plus-android",
+      "scope": "android",
+      "summary": "Mirror Designer uses flutter_blue_plus_android for Bluetooth Low Energy. Copyright © 2026 Chip Weinberger. The package’s FlutterBluePlus License 1.5 and its separate legacy BSD notice are reproduced unchanged. The latter credits Paul DeMarco, Bosko Popovic, Charles Weinberger and Thomas Clark (2017–2024); it does not relicense the current package. For-profit use, including company development or testing, requires a commercial licence. Providing these notices does not establish eligibility or a commercial grant.\n\nSource: https://pub.dev/packages/flutter_blue_plus_android/versions/9.0.3",
+      "title": "FlutterBluePlus — Android implementation",
+      "version": "9.0.3"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-4e9fdd16a0edc883-flutter-blue-plus-license.txt",
+          "sha256": "4e9fdd16a0edc883f133a5ef0158165c85fd1f88e93b2422e0f3c316d4cbd6d1",
+          "title": "FlutterBluePlus License 1.5"
+        },
+        {
+          "file": "doc-86127f4de3a2f8d4-flutter-blue-plus-bsd-notice.txt",
+          "sha256": "86127f4de3a2f8d499c4becbcdefadb542ef5d3155bfd8161f861dc71cf4f415",
+          "title": "Original BSD 3-Clause notice"
+        }
+      ],
+      "id": "flutter-blue-plus-platform-interface",
+      "scope": "android",
+      "summary": "Mirror Designer uses flutter_blue_plus_platform_interface for Bluetooth Low Energy. Copyright © 2026 Chip Weinberger. The package’s FlutterBluePlus License 1.5 and its separate legacy BSD notice are reproduced unchanged. The latter credits Paul DeMarco, Bosko Popovic, Charles Weinberger and Thomas Clark (2017–2024); it does not relicense the current package. For-profit use, including company development or testing, requires a commercial licence. Providing these notices does not establish eligibility or a commercial grant.\n\nSource: https://pub.dev/packages/flutter_blue_plus_platform_interface/versions/9.0.3",
+      "title": "FlutterBluePlus — platform interface",
+      "version": "9.0.3"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-be698262aecd042c-material-icons-cc-by-4.0.txt",
+          "sha256": "be698262aecd042c0de6f886cc0af622f8def446462026992cc530275d8a9e74",
+          "title": "Creative Commons Attribution 4.0 International (archive licence)"
+        }
+      ],
+      "id": "material-icons",
+      "scope": "android",
+      "summary": "Material Icons by Google. Copyright 2019 Google LLC. All Rights Reserved. The Flutter 3.41.2 Android release tree-shakes MaterialIcons-Regular.otf, subsetting the font and removing unused glyphs. Google’s general Material Icons guide describes Apache-2.0, but this Flutter font archive supplies the attached Creative Commons Attribution 4.0 International text for this file.\n\nLicence: https://creativecommons.org/licenses/by/4.0/\nSource font and licence: https://storage.googleapis.com/flutter_infra_release/flutter/fonts/3012db47f3130e62f7cc0beabff968a33cbec8d8/fonts.zip",
+      "title": "Material Icons",
+      "version": "2022-09-06T15:00:38.819903"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-d94fe24e9689090e-modules.txt",
+          "sha256": "d94fe24e9689090e1a28a8195ad89787f08740fa6f32350dabbb350d4187b527",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        },
+        {
+          "file": "doc-809fa1ed21450f59-LICENSE.txt",
+          "sha256": "809fa1ed21450f59827d1e9aec720bbc4b687434fa22283c6cb5dd82a47ab9c0",
+          "title": "annotation-jvm: META-INF/androidx/annotation/annotation/LICENSE.txt"
+        }
+      ],
+      "id": "maven-androidx",
+      "scope": "android",
+      "summary": "The Android Open Source Project and contributors.",
+      "title": "AndroidX libraries",
+      "version": ""
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-11ad74a1e4f5d2f4-modules.txt",
+          "sha256": "11ad74a1e4f5d2f43e67f312e8c0a525b28ab0c1edb98da66a4e15679ca03245",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        }
+      ],
+      "id": "maven-guava",
+      "scope": "android",
+      "summary": "Google and Guava contributors. The licence is inherited from com.google.guava:guava-parent:26.0-android.",
+      "title": "Guava ListenableFuture",
+      "version": "1.0"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-7ac308fd69bb51a9-modules.txt",
+          "sha256": "7ac308fd69bb51a9e254fad4e0225f776a55f1f053463cb24e4c2b171936554e",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        }
+      ],
+      "id": "maven-jetbrains-annotations",
+      "scope": "android",
+      "summary": "JetBrains and contributors.",
+      "title": "JetBrains annotations",
+      "version": "23.0.0"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-1cd6f48a788dc666-modules.txt",
+          "sha256": "1cd6f48a788dc666c71f40d9b53dbad0555ddbb364d7baea44d4794149be53d7",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        }
+      ],
+      "id": "maven-jspecify",
+      "scope": "android",
+      "summary": "The JSpecify contributors.",
+      "title": "JSpecify",
+      "version": "1.0.0"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-f19f50a51f52bcb5-modules.txt",
+          "sha256": "f19f50a51f52bcb5cef218ec92686567b93ffc75d00692e3c94d485fb256e2fd",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        }
+      ],
+      "id": "maven-kotlin",
+      "scope": "android",
+      "summary": "JetBrains and the Kotlin contributors.",
+      "title": "Kotlin runtime",
+      "version": ""
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-03e5724cf222a640-modules.txt",
+          "sha256": "03e5724cf222a64051a945af382ff189bbdf5a34516ef1d44fb89ca16b718483",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        }
+      ],
+      "id": "maven-kotlin-coroutines",
+      "scope": "android",
+      "summary": "JetBrains and the kotlinx.coroutines contributors.",
+      "title": "Kotlin coroutines",
+      "version": "1.7.3"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-928ff1fe76a0754a-modules.txt",
+          "sha256": "928ff1fe76a0754a84a907a86312513985f1484738e96785d065d0279490bd20",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        }
+      ],
+      "id": "maven-okio",
+      "scope": "android",
+      "summary": "Square, Inc. and contributors.",
+      "title": "Okio",
+      "version": "3.4.0"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-ce79007bd3bff95c-modules.txt",
+          "sha256": "ce79007bd3bff95cb264334f262129bf9ac269663eeaee01003254dc823bb26f",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-aaf80cd0aee7e569-Android-SDK.txt",
+          "sha256": "aaf80cd0aee7e569ffa8a4be1b61189c0fefccf23068e38dfafe336289b8c723",
+          "title": "Android Software Development Kit License Agreement"
+        },
+        {
+          "file": "doc-653d2e7a2bb02c79-third_party_licenses.txt",
+          "sha256": "653d2e7a2bb02c79b897e826df9c3b2d8e8b1a3b2cef5e29585124fa455ddaf5",
+          "title": "play-services-base: third_party_licenses.txt"
+        },
+        {
+          "file": "doc-f452362efd095bdf-third_party_licenses.txt",
+          "sha256": "f452362efd095bdfafe7f0056aedfcc284146bf172f9c983f375b8b9012ee6a1",
+          "title": "play-services-location: third_party_licenses.txt"
+        }
+      ],
+      "id": "maven-play-services",
+      "scope": "android",
+      "summary": "Google LLC. The Android SDK licence applies to the SDK; the bundled third-party works have their own notices and terms.",
+      "title": "Google Play services",
+      "version": ""
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-97f811b1ae9b2ca7-modules.txt",
+          "sha256": "97f811b1ae9b2ca71c8e8086c6a890027d97718fb681716647129e70ffa9b7a6",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-6e5e117324afd944-Protobuf-BSD-3-Clause.txt",
+          "sha256": "6e5e117324afd944dcf67f36cf329843bc1a92229a8cd9bb573d7a83130fea7d",
+          "title": "Protocol Buffers BSD licence and copyright"
+        }
+      ],
+      "id": "maven-protobuf",
+      "scope": "android",
+      "summary": "Copyright 2008 Google Inc. DataStore 1.1.7 repackages protobuf-javalite 4.28.2. Source: https://android.googlesource.com/platform/frameworks/support/+/420da5f291449f11801e378c6789a328a06ec6cb/gradle/libs.versions.toml ; licence: https://github.com/protocolbuffers/protobuf/blob/v28.2/LICENSE",
+      "title": "Protocol Buffers for AndroidX DataStore",
+      "version": "1.1.7"
+    },
+    {
+      "documents": [
+        {
+          "file": "doc-955456fb0df5841a-modules.txt",
+          "sha256": "955456fb0df5841a8a9e8f334807297ff25bddccad8a1ae90ee6921480a96c0d",
+          "title": "Released modules and upstream declarations"
+        },
+        {
+          "file": "doc-3ddf9be5c28fe27d-Apache-2.0.txt",
+          "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
+          "title": "Apache License, Version 2.0"
+        }
+      ],
+      "id": "maven-relinker",
+      "scope": "android",
+      "summary": "KeepSafe Software, Inc. and contributors.",
+      "title": "ReLinker",
+      "version": "1.4.5"
+    }
+  ],
+  "pubspec_lock_sha256": "0d5cd42e59c174cc9cda338244a2533b60a1d379567972406e05a990d17f445d",
+  "schema": 1,
+  "target": "android",
+  "version": "0.1.0"
+}

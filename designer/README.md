@@ -141,16 +141,31 @@ The app also bundles the firmware image for the normal OTA flow
 (`assets/firmware/smart_mirror.bin`, version read from the image itself).
 Every Android build refreshes that asset before packaging: the gradle task in
 `tool/firmware_bundle.gradle` runs `tools/bundle_firmware.sh`, which rebuilds
-the firmware with ESP-IDF whenever its sources changed. No manual staging
-step remains to forget; a machine without ESP-IDF fails the build with an
-explanation (opt out for one deliberate build with
-`flutter build apk -PskipFirmwareBundle`).
+the firmware with ESP-IDF whenever its sources change. A machine without
+ESP-IDF can explicitly reuse the staged firmware with
+`ORG_GRADLE_PROJECT_skipFirmwareBundle=1 flutter build apk`. This still
+validates the embedded image against its notice catalogue.
 
 That script also refuses to stage an image whose version the firmware tree does
 not declare, and refuses to build at all when the sources changed without a
 version bump (`tools/firmware_version.py`; see `firmware/README.md`,
 Versioning). One version describes one image, so the version the mirror reports
 after an OTA is evidence about exactly one build.
+
+**Third-party notices** is under **Devices → More**. No mirror, pairing or
+internet access is required. It covers the Android app, shared lettering and
+the firmware **included in this app**, not whichever version a mirror happens
+to run. Open a component for its original terms, or use the Flutter licences
+entry for the rest of the package registry. Provider credits remain at their
+points of use. Delivering a notice does not grant a commercial SDK licence.
+
+The Android build checks the release runtime libraries against the reviewed
+AAR/JARs in `notices/android-maven/reviewed.json`. When a component changes,
+review the newly resolved version's upstream terms and notices before updating
+its record; do not simply replace the checksum. The build reads legal texts
+from the checkout and installed dependencies, not a notice web service.
+To inspect a finished APK or AAB, from the repository root run
+`python3 -m tools.notice_bundle verify PATH_TO_APK_OR_AAB`.
 
 Opening a device page compares its reported version with the bundled image and
 offers an update when it is older. The offer is once per `(device, version)` per

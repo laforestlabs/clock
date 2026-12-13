@@ -1,0 +1,509 @@
+{
+  "target": "esp32s3",
+  "idf_version": "5.5.2",
+  "toolchain": {
+    "name": "xtensa-esp-elf",
+    "version": "14.2.0_20251107"
+  },
+  "revisions": {
+    "idf": "30aaf64524299d3bde422ca9a2848090d1bc5d0f",
+    "idf/components/bt/controller/lib_esp32c3_family": "9b50531537e755792ac827d00d233eab499a0b37",
+    "idf/components/bt/host/nimble/nimble": "9551ac31af0348d7de6cbe7527de3e5ba205460d",
+    "idf/components/esp_coex/lib": "63e292b57b2cda9f9496a71a04bec43e1f0caeba",
+    "idf/components/esp_phy/lib": "3d57415af6e4c92eff2c4c3463e20a51d7340aba",
+    "idf/components/esp_wifi/lib": "01d52d9e69032c486015dc28b08c3bf6aaf348a9",
+    "idf/components/heap/tlsf": "2867f6883a12920b1969ff9624c0ab0e4185c2ce",
+    "idf/components/lwip/lwip": "fd432e4ee2cfb7f7f1c7eb7227e0173412e7b84e",
+    "idf/components/mbedtls/mbedtls": "ffb280bb63c78bfec1e1ab55040671768c85c923",
+    "idf/components/spiffs/spiffs": "0dbb3f71c5f6fae3747a9d935372773762baf852"
+  },
+  "input_sha256": {
+    "idf/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "idf/components/bt/controller/lib_esp32c3_family/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "idf/components/bt/controller/lib_esp32c3_family/README.md": "08a874b6747136b0f5b3443c660a1338c5d5ad50510aeb6f68e36b38ebc78ef2",
+    "idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a": "b9055ce689256ab62d48c26ca1ebb6b2754b813ad50e410e78c19c747276c87c",
+    "idf/components/bt/host/nimble/nimble/LICENSE": "0deb15bc7df50b1d009c644b008f92e1062909e9521328d337c5fad3a5d4921c",
+    "idf/components/bt/host/nimble/nimble/NOTICE": "b838c4733a5020cd8e2bafbe70842acd8c8dc7816012965b77d10c1f4c0727f6",
+    "idf/components/esp_coex/lib/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "idf/components/esp_coex/lib/README.md": "a4518406da8311ff23f796437bafe2d6f036863de3d0215d381d54980eaab5a2",
+    "idf/components/esp_coex/lib/esp32s3/libcoexist.a": "3aecce625409e327ea6573f499f8b6a71a54e05aee9d15e9593ef2c7b888392f",
+    "idf/components/esp_phy/lib/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "idf/components/esp_phy/lib/README.rst": "ba87dc777ff15fdf6b10d7a31035fae20c9a30ff0ab3e64a6d9e8cb4aa889382",
+    "idf/components/esp_phy/lib/esp32s3/libbtbb.a": "80d9976d6347be8b974e963d1a6b6a2f58bb4cff08cb5b0bbbb78e9841e8a018",
+    "idf/components/esp_phy/lib/esp32s3/libphy.a": "29dcc18a035801bd41486d5d59f3caeb62f8ed153533c488828bffef1abb99fd",
+    "idf/components/esp_wifi/lib/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "idf/components/esp_wifi/lib/README.rst": "022e8b5b4aef443c7284f09ad3b5f78db534b42c7d018bc19c274b8af01cf46e",
+    "idf/components/esp_wifi/lib/esp32s3/libcore.a": "723302f62a5acf7133f46d6264745fe1ba2ff3726a8ca6799b560595d0fbf5b3",
+    "idf/components/esp_wifi/lib/esp32s3/libespnow.a": "0882767a5b68e628d8e69a063830ae3668c76aa0d1a76d9a9b43bfd939f24fe5",
+    "idf/components/esp_wifi/lib/esp32s3/libmesh.a": "0c79ce94f085a2611bc2f00839f9d9f1c093910e57fd70407f6ef4b8814ee180",
+    "idf/components/esp_wifi/lib/esp32s3/libnet80211.a": "cec91552a25be700257dd7708fe41e8f5ace5abb5563366e7e06e9f2af32d9a4",
+    "idf/components/esp_wifi/lib/esp32s3/libpp.a": "8ce670b099162eb91c738afdf60bd8d3073dcf57bf6feb12431d2f4dbddc252d",
+    "idf/components/freertos/FreeRTOS-Kernel/LICENSE.md": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
+    "idf/components/http_parser/LICENSE.txt": "3aced2d086d3f59cafb6589770c30c1e45a5bdf50c1d4375060b81a615db604c",
+    "idf/components/lwip/lwip/COPYING": "ef4aac92e05e87cd1cdc140870ed52206ba03d4a7fe46c1e11d7ffa6c87d252b",
+    "idf/components/mbedtls/esp_crt_bundle/cacrt_all.pem": "50a6277ec69113f00c5fd45f09e8b97a4b3e32daa35d3a95ab30137a55386cef",
+    "idf/components/mbedtls/esp_crt_bundle/cacrt_local.pem": "98154a7a09134484dc889e725b95a030d423b7b09cb0b3d219ac3fcc8e07f29e",
+    "idf/components/mbedtls/esp_crt_bundle/cmn_crt_authorities.csv": "f9c291229eb867620f3deef9baa3fc2d1e0da1021b682bea1c31f3e85f986b79",
+    "idf/components/mbedtls/mbedtls/LICENSE": "9b405ef4c89342f5eae1dd828882f931747f71001cfba7d114801039b52ad09b",
+    "idf/components/newlib/COPYING.NEWLIB": "0681089a556e93791da82718d68011ba452de245f7f59c3846936304756ac0c0",
+    "idf/components/spiffs/spiffs/LICENSE": "d19257540156a51ed50c2378e7159066415d8bbbe147779f8deb0d3e73f1b0a7",
+    "idf/components/wpa_supplicant/COPYING": "a87ac4e333d0f120408a9d814e40c3672cd27f365af89b4f2f6631f7a9338953",
+    "idf/components/wpa_supplicant/README": "17ccbcf4b17a910795292fb4a95f4742d2ecda37d06fcf20d60ffbd70cfbc609",
+    "idf/components/xtensa/esp32s3/libxt_hal.a": "4823e6c657199a6726f3163f15e1222edb85a8a33eeaafd2aad0cc06150cc4ec",
+    "notices/CC0-1.0.txt": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+    "notices/MPL-2.0.txt": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+    "notices/boost-license.txt": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+    "notices/freertos-source-notices.txt": "6bcc8d5738dace6b195cad6c66bb3d53680ead7e1994b43c8b908baa97dd8d8f",
+    "notices/gcc-header-notices.txt": "5a49307a698813cf72778b7f8f9a8d94a43f312724f663ab857b9f123a59d125",
+    "notices/lwip-source-notices.txt": "b7df806a994d849163d7dd3ca1a4dd123fe1489d4c9f7019ec1bfad2f8f45cff",
+    "notices/net80211-source-notices.txt": "1a6f4ba8958d596c35db9b8e0799751aa402db1e1a5ee214291a240ea24aeb06",
+    "notices/newlib-header-notices.txt": "095d160712323210a9717bffd92855e08071e5390644413705b014164d48fba4",
+    "notices/newlib-source-notices.txt": "feafa5dcd51f45ed470abeefa22e54354cf78e6a8e1a44bfb00c1d1636d1fc79",
+    "notices/nimble-source-notices.txt": "700e62394c522139e2af80f4d92fd1d894a5d560b77fab0a6c110932c775cf11",
+    "notices/tlsf-license.txt": "e35da2224df9f8adb5b94df70d861edadc2778a021a8438770367730f3550fc0",
+    "notices/ubsan-license.txt": "2129f5aa2184656f084fbe304baca72ed43dc93bd213a70c6edb570bef683e45",
+    "notices/wireless-regdb-notice.txt": "cf3df05ac1106fe00229379098f1e23589a080f285e122c607ed1a7c941f05f3",
+    "notices/wpa-source-notices.txt": "b1e63598a9b934e734eccd16aa50e07f6a8efae4e771521b406ee101e96a2c5b",
+    "notices/xtensa-source-notices.txt": "c725ac80f8a46dc74752669ac31760512404f77b32ceeabaa5ff17c3c0638d28",
+    "project/firmware/dependencies.lock": "f890526652eba94fd6b9aa28b072bafd016b3da87b445492877a666e3d6c4361",
+    "project/firmware/managed_components/esphome__esp-hub75/.component_hash": "0d11ee7037446f79ad9aaedc4548fc9b00e1d10e43da1b17e3420c70775247a6",
+    "project/firmware/managed_components/esphome__esp-hub75/CHECKSUMS.json": "3db49b017876386cb306387f72c35e7e497bb3c321d5df3fef345fb10b5caaa4",
+    "project/firmware/managed_components/esphome__esp-hub75/LICENSE": "57a55faa391768b5ff5715d370fd3fe504e8c46dfbce366e6216311ce74930fd",
+    "project/firmware/managed_components/esphome__esp-hub75/idf_component.yml": "e2910010453234e2b4f4cfb5b465f4a571ae9d442bb9fcd63ec3aee722663064",
+    "project/firmware/managed_components/espressif__mdns/.component_hash": "86ea526e35594b186954a2e31cfcd3c0007565f5c46ba2af287563e115608ad7",
+    "project/firmware/managed_components/espressif__mdns/CHECKSUMS.json": "2bcc5676e3356d9af8cc2ca9ff30e6ecfe1f372cd69c912d3aefae1db10d6dfc",
+    "project/firmware/managed_components/espressif__mdns/LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "project/firmware/managed_components/espressif__mdns/idf_component.yml": "61bcb842e74d2b6a4334a1cb48015b1092cffa3b9ed2348090ace7ec723a15cc",
+    "toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a": "56b8198266e92af9cf8d9f4d07e93c03d38cfe7be176b00d2641b245f11a5a5f",
+    "toolchain/share/licenses/gcc/COPYING.RUNTIME": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+    "toolchain/share/licenses/gcc/COPYING3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+    "toolchain/share/licenses/gcc/libstdc++-v3/include/pstl/LICENSE.txt": "0ca8cbe9219a841f9bc8fbb1f8ecdf5e39b1b0e23ee10fb6b0c090d8987dd1eb",
+    "toolchain/share/licenses/newlib/COPYING.NEWLIB": "422aa40293093fb54fc66e692a0d68fd0b24ed5602e5d1d33ad05ba3909057e9",
+    "toolchain/xtensa-esp-elf/include/_newlib_version.h": "5fb389b1446730901a5b7f001dcad1f5f0389b11a743f976dc51b106098885b5",
+    "toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a": "5822b6c1f326d3b07cf1ca208796c8dd5561e958e474be6bfdc7291af03a4f69",
+    "toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a": "463dfe3add3229df13eaa6ef0abb0af7e93e4a6bef7744f7d4e12e44d4ed3346"
+  },
+  "certificate_bundle": {
+    "full": {
+      "binary_sha256": "d47b6376ca09b7c17d379e1e828aff8e28c4c0fb689e9e3128c7a3c063912592",
+      "summary": "This build selected the full default set (150 certificates), without custom or deprecated roots."
+    },
+    "common": {
+      "binary_sha256": "b7291710ad2e81e005b418a0f785fca54126911882af77d4c78cd7653af197ff",
+      "summary": "This build selected only the 43 common roots identified by the attached SDK filter, without custom or deprecated roots. The unmodified PEM and filter are both supplied.",
+      "document": [
+        "ESP-IDF common-authorities filter (CSV)",
+        "esp-idf-common-authorities.csv",
+        "idf/components/mbedtls/esp_crt_bundle/cmn_crt_authorities.csv"
+      ]
+    }
+  },
+  "entries": [
+    {
+      "id": "esp-idf",
+      "title": "Espressif IoT Development Framework",
+      "version": "5.5.2",
+      "summary": "Espressif Systems (Shanghai) Co., Ltd. and contributors. Mirror uses the ESP32-S3 application support, drivers, networking and hardware abstractions compiled from ESP-IDF v5.5.2 (30aaf64524299d3bde422ca9a2848090d1bc5d0f). The SDK’s Apache License covers its original code; separately credited components have their own terms. Source: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f. Component inventory: https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32s3/COPYRIGHT.html",
+      "documents": [
+        [
+          "ESP-IDF Apache License 2.0",
+          "esp-idf-apache-license.txt",
+          "idf/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "esp-hub75",
+      "title": "ESPHome esp-hub75 LED matrix driver",
+      "version": "0.3.6",
+      "summary": "Copyright © 2025 Stuart Parmenter. Mirror uses the ESP32-S3 GDMA display backend of the registry package esphome/esp-hub75, unchanged at the locked release. Source: https://github.com/esphome-libs/esp-hub75. Distribution: https://components.espressif.com/components/esphome/esp-hub75/versions/0.3.6.",
+      "documents": [
+        [
+          "MIT licence and author credit",
+          "esp-hub75-mit.txt",
+          "project/firmware/managed_components/esphome__esp-hub75/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "espressif-mdns",
+      "title": "Espressif mDNS",
+      "version": "1.11.3",
+      "summary": "Espressif Systems (Shanghai) Co., Ltd. The linked mDNS networking and discovery code is from the unmodified registry package espressif/mdns. Package metadata records source revision 1a6e7191044b2faed61ece3dc6b06112e838fa8d: https://github.com/espressif/esp-protocols/tree/1a6e7191044b2faed61ece3dc6b06112e838fa8d/components/mdns.",
+      "documents": [
+        [
+          "Apache License 2.0",
+          "mdns-apache-license.txt",
+          "project/firmware/managed_components/espressif__mdns/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "nimble",
+      "title": "Apache Mynewt NimBLE",
+      "version": "1.6.0",
+      "summary": "Apache Software Foundation, Runtime Inc. and Espressif Systems; the host includes Intel-derived security-manager code and Berkeley/FreeBSD mbuf and queue notices. ESP-IDF uses the Espressif-modified fork at 9551ac31af0348d7de6cbe7527de3e5ba205460d: https://github.com/espressif/esp-nimble/tree/9551ac31af0348d7de6cbe7527de3e5ba205460d. This build selects Mbed TLS for BLE crypto, not the optional TinyCrypt or simulator implementations mentioned in the upstream licence. Three Espressif host interface headers offer Unlicense or CC0; CC0 is included.",
+      "documents": [
+        [
+          "Upstream licence and bundled-code qualifications",
+          "nimble-license.txt",
+          "idf/components/bt/host/nimble/nimble/LICENSE"
+        ],
+        [
+          "Apache NimBLE NOTICE",
+          "nimble-notice.txt",
+          "idf/components/bt/host/nimble/nimble/NOTICE"
+        ],
+        [
+          "Berkeley and Intel notices",
+          "nimble-source-notices.txt",
+          "notices/nimble-source-notices.txt"
+        ],
+        [
+          "CC0 1.0 Universal — legal code",
+          "cc0-1.0.txt",
+          "notices/CC0-1.0.txt"
+        ]
+      ]
+    },
+    {
+      "id": "mbed-tls",
+      "title": "Mbed TLS, X.509 and cryptography",
+      "version": "3.6.5",
+      "summary": "Arm Limited, the Mbed TLS Contributors and Espressif Systems. Firmware uses the TLS, X.509 and crypto libraries with Espressif hardware ports and patches. Source: https://github.com/espressif/mbedtls/tree/ffb280bb63c78bfec1e1ab55040671768c85c923. This distribution uses the Apache-2.0 option of the upstream Apache-2.0 OR GPL-2.0-or-later grant; ESP-IDF port code is Apache-2.0.",
+      "documents": [
+        [
+          "Complete upstream dual licence",
+          "mbedtls-license.txt",
+          "idf/components/mbedtls/mbedtls/LICENSE"
+        ],
+        [
+          "ESP-IDF Apache License 2.0",
+          "esp-idf-apache-license.txt",
+          "idf/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "freertos",
+      "title": "FreeRTOS kernel and Xtensa port",
+      "version": "10.5.1",
+      "summary": "Amazon.com, Inc. or its affiliates; Cadence Design Systems, Inc.; Espressif Systems. ESP-IDF modifies the kernel for SMP and supplies the Xtensa port. The source-specific notices retain the kernel and port copyrights that are absent from the short standalone MIT licence. Source: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/freertos/FreeRTOS-Kernel.",
+      "documents": [
+        [
+          "FreeRTOS MIT licence",
+          "freertos-mit.txt",
+          "idf/components/freertos/FreeRTOS-Kernel/LICENSE.md"
+        ],
+        [
+          "Kernel and port copyright notices",
+          "freertos-source-notices.txt",
+          "notices/freertos-source-notices.txt"
+        ]
+      ]
+    },
+    {
+      "id": "lwip",
+      "title": "lwIP TCP/IP stack and ports",
+      "version": "2.2.0",
+      "summary": "The lwIP Project, Swedish Institute of Computer Science and the contributors identified in the attached file notices. Includes the Espressif port and changes, IPv4/IPv6, DHCP, DNS and SNTP. See the distinct notices for the MINIX-derived TCP initial-sequence-number implementation and individual protocols and headers. Source: https://github.com/espressif/esp-lwip/tree/fd432e4ee2cfb7f7f1c7eb7227e0173412e7b84e; ports: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/lwip.",
+      "documents": [
+        [
+          "Upstream BSD licence",
+          "lwip-copying.txt",
+          "idf/components/lwip/lwip/COPYING"
+        ],
+        [
+          "Protocol and port notices",
+          "lwip-source-notices.txt",
+          "notices/lwip-source-notices.txt"
+        ]
+      ]
+    },
+    {
+      "id": "spiffs",
+      "title": "SPIFFS flash file system",
+      "version": "0.2-255-g0dbb3f71c5f6",
+      "summary": "Copyright © Peter Andersson. The SDK links the SPIFFS filesystem and provides its ESP32 flash/VFS integration. Upstream revision: https://github.com/pellepl/spiffs/tree/0dbb3f71c5f6fae3747a9d935372773762baf852.",
+      "documents": [
+        [
+          "SPIFFS MIT licence",
+          "spiffs-mit.txt",
+          "idf/components/spiffs/spiffs/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "tlsf",
+      "title": "Two-Level Segregated Fit memory allocator",
+      "version": "3.1",
+      "summary": "Matthew (Matt) Conte’s allocator, adapted by Espressif for the SDK heap. Source: https://github.com/espressif/tlsf/tree/2867f6883a12920b1969ff9624c0ab0e4185c2ce. The fork identifies BSD-3-Clause; the full grant accompanying the original implementation is from https://github.com/mattconte/tlsf/blob/0f69696bfa0b38b4fcb944110e8529dabf66c1cd/tlsf.h.",
+      "documents": [
+        [
+          "Matt Conte’s BSD licence",
+          "tlsf-license.txt",
+          "notices/tlsf-license.txt"
+        ]
+      ]
+    },
+    {
+      "id": "http-parser",
+      "title": "HTTP Parser",
+      "version": "2.7.0",
+      "summary": "Based on NGINX code by Igor Sysoev; additional changes by Joyent, Inc. and other Node contributors. Espressif includes this parser in the firmware HTTP stack. Source: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/http_parser.",
+      "documents": [
+        [
+          "HTTP Parser copyright and permission notice",
+          "http-parser-license.txt",
+          "idf/components/http_parser/LICENSE.txt"
+        ]
+      ]
+    },
+    {
+      "id": "ubsan",
+      "title": "Undefined behavior sanitizer runtime",
+      "version": "ESP-IDF 5.5.2",
+      "summary": "Copyright © 2016 Linaro Limited. Modified for HelenOS by Jiří Zárevúcky; adapted for ESP-IDF by Espressif Systems. The linked SDK runtime carries its own BSD-2-Clause terms. Source: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/esp_system/ubsan.c.",
+      "documents": [
+        [
+          "UBSan source licence",
+          "ubsan-license.txt",
+          "notices/ubsan-license.txt"
+        ]
+      ]
+    },
+    {
+      "id": "xtensa",
+      "title": "Xtensa HAL and architecture support",
+      "version": "ESP32-S3 · ESP-IDF 5.5.2",
+      "summary": "Tensilica Inc. and Cadence Design Systems, Inc. The Xtensa vectors, context switching, architecture headers and selected libxt_hal.a HAL routines are included using the ESP-IDF port. The HAL and port have MIT-family notices, not just the SDK-wide Apache licence. Sources: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/xtensa and ESP-IDF’s copyright inventory.",
+      "documents": [
+        [
+          "HAL, architecture and header notices",
+          "xtensa-source-notices.txt",
+          "notices/xtensa-source-notices.txt"
+        ]
+      ]
+    },
+    {
+      "id": "wpa-supplicant",
+      "title": "wpa_supplicant, hostapd and Fast PBKDF2",
+      "version": "2.10",
+      "summary": "Jouni Malinen and contributors; Espressif port and optimizations. Uses the BSD option described in the package README and COPYING. Joseph Birr-Pixton’s fastpbkdf2 header is dedicated under CC0 1.0; fastpsk.c separately credits Chien Wong. Source: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/wpa_supplicant. CC0 legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt.",
+      "documents": [
+        [
+          "BSD licence and disclaimer",
+          "wpa-bsd-license.txt",
+          "idf/components/wpa_supplicant/README"
+        ],
+        [
+          "Copyright and licensing history",
+          "wpa-copying.txt",
+          "idf/components/wpa_supplicant/COPYING"
+        ],
+        [
+          "Supplicant and Fast PBKDF2 attributions",
+          "wpa-source-notices.txt",
+          "notices/wpa-source-notices.txt"
+        ],
+        [
+          "CC0 1.0 Universal — legal code",
+          "cc0-1.0.txt",
+          "notices/CC0-1.0.txt"
+        ]
+      ]
+    },
+    {
+      "id": "wireless-regdb",
+      "title": "Wireless regulatory database",
+      "version": "6953f19b96f4bf21b22de5c039e372bb33e2c96b",
+      "summary": "Luis R. Rodriguez, Johannes Berg and Michael Green; Espressif contributor modifications. The linked regulatory tables were generated from the SDK’s derivative of Linux wireless-regdb. The origin database has an ISC-style permission notice, reproduced with Espressif’s notice from the input data. Source: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/esp_wifi/regulatory. These notices are not regulatory certification.",
+      "documents": [
+        [
+          "Database origin and licence",
+          "wireless-regdb-notice.txt",
+          "notices/wireless-regdb-notice.txt"
+        ],
+        [
+          "ESP-IDF Apache License 2.0",
+          "esp-idf-apache-license.txt",
+          "idf/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "esp-wifi-binaries",
+      "title": "Espressif Wi-Fi libraries",
+      "version": "01d52d9e69032c486015dc28b08c3bf6aaf348a9",
+      "summary": "Copyright © 2015–2016 Espressif Systems. The firmware includes selected objects from the ESP32-S3 core, ESP-NOW, net80211 and PP libraries. The supplier expressly distributes these prebuilt libraries as Object form under Apache-2.0. Source of that grant: https://github.com/espressif/esp32-wifi-lib/tree/01d52d9e69032c486015dc28b08c3bf6aaf348a9. No standalone radio binary or SDK source is included in these notices. The SDK also identifies FreeBSD net80211 provenance; see the separate FreeBSD notices. Public software terms are not regulatory approval or a grant of radio certification.",
+      "documents": [
+        [
+          "Supplier’s object-code distribution statement",
+          "esp-wifi-binaries-distribution.txt",
+          "idf/components/esp_wifi/lib/README.rst"
+        ],
+        [
+          "Supplier’s Apache License 2.0",
+          "esp-wifi-binaries-apache-license.txt",
+          "idf/components/esp_wifi/lib/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "esp-coexistence",
+      "title": "Espressif radio coexistence library",
+      "version": "63e292b57b2cda9f9496a71a04bec43e1f0caeba",
+      "summary": "Copyright © 2015–2023 Espressif Systems. The firmware includes selected objects from the ESP32-S3 coexistence library. The supplier expressly distributes these prebuilt libraries as Object form under Apache-2.0. Source of that grant: https://github.com/espressif/esp-coex-lib/tree/63e292b57b2cda9f9496a71a04bec43e1f0caeba. No standalone radio binary or SDK source is included in these notices.",
+      "documents": [
+        [
+          "Supplier’s object-code distribution statement",
+          "esp-coexistence-distribution.txt",
+          "idf/components/esp_coex/lib/README.md"
+        ],
+        [
+          "Supplier’s Apache License 2.0",
+          "esp-coexistence-apache-license.txt",
+          "idf/components/esp_coex/lib/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "esp-phy",
+      "title": "Espressif radio PHY and baseband libraries",
+      "version": "3d57415af6e4c92eff2c4c3463e20a51d7340aba",
+      "summary": "Copyright © 2015–2021 Espressif Systems. The firmware includes selected objects from the ESP32-S3 PHY and Bluetooth baseband libraries. The supplier expressly distributes these prebuilt libraries as Object form under Apache-2.0. Source of that grant: https://github.com/espressif/esp-phy-lib/tree/3d57415af6e4c92eff2c4c3463e20a51d7340aba. No standalone radio binary or SDK source is included in these notices.",
+      "documents": [
+        [
+          "Supplier’s object-code distribution statement",
+          "esp-phy-distribution.txt",
+          "idf/components/esp_phy/lib/README.rst"
+        ],
+        [
+          "Supplier’s Apache License 2.0",
+          "esp-phy-apache-license.txt",
+          "idf/components/esp_phy/lib/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "esp-ble-controller",
+      "title": "Espressif Bluetooth controller",
+      "version": "9b50531537e755792ac827d00d233eab499a0b37",
+      "summary": "Copyright © 2021 Espressif Systems. The firmware includes selected objects from the ESP32-S3 BLE controller library. The supplier expressly distributes these prebuilt libraries as Object form under Apache-2.0. Source of that grant: https://github.com/espressif/esp32c3-bt-lib/tree/9b50531537e755792ac827d00d233eab499a0b37. No standalone radio binary or SDK source is included in these notices. The publisher must separately establish any Bluetooth qualification and brand permissions for the accessory.",
+      "documents": [
+        [
+          "Supplier’s object-code distribution statement",
+          "esp-ble-controller-distribution.txt",
+          "idf/components/bt/controller/lib_esp32c3_family/README.md"
+        ],
+        [
+          "Supplier’s Apache License 2.0",
+          "esp-ble-controller-apache-license.txt",
+          "idf/components/bt/controller/lib_esp32c3_family/LICENSE"
+        ]
+      ]
+    },
+    {
+      "id": "freebsd-net80211",
+      "title": "FreeBSD net80211",
+      "version": "ESP-IDF 5.5.2 Wi-Fi stack",
+      "summary": "Espressif identifies FreeBSD net80211 by Sam Leffler and Errno Consulting in its versioned copyright inventory. The Wi-Fi binary links ieee80211, encryption, station, host AP and other net80211 members. The attached upstream notices credit Atsushi Onoe and Host AP work by Jouni Malinen as well as Sam Leffler. They are from the corresponding public FreeBSD routines, https://github.com/freebsd/freebsd-src/tree/59dd044d1cb744d3dba6b41c41e196b54e8fd9f8/sys/net80211; the binary supplier does not specify an exact upstream FreeBSD revision. See also the BSD terms accompanying hostapd.",
+      "documents": [
+        [
+          "Upstream net80211 notices",
+          "net80211-source-notices.txt",
+          "notices/net80211-source-notices.txt"
+        ],
+        [
+          "Host AP BSD terms",
+          "wpa-bsd-license.txt",
+          "idf/components/wpa_supplicant/README"
+        ]
+      ]
+    },
+    {
+      "id": "newlib",
+      "title": "Newlib C and math runtime",
+      "version": "4.3.0 · esp-4.3.0_20251107",
+      "summary": "This product includes software developed by the University of California, Berkeley and its contributors. It uses the Espressif build of Newlib (Red Hat and the additional copyright holders named in the notices), plus ESP-IDF’s C library integration. Source for the linked C and math objects: https://github.com/espressif/newlib-esp32/tree/9a0d39153510ec5cbb51eb8c70cecbfeffdbb6ba; configuration: https://github.com/espressif/crosstool-NG/tree/esp-14.2.0_20251107. The runtime is not Picolibc. Specific sources and headers carry additional permissions, acknowledgments, warranty disclaimers and non-endorsement terms; retain them with supporting documentation.",
+      "documents": [
+        [
+          "Toolchain’s collected Newlib licences",
+          "newlib-toolchain-copying.txt",
+          "toolchain/share/licenses/newlib/COPYING.NEWLIB"
+        ],
+        [
+          "ESP-IDF Newlib notices",
+          "esp-idf-newlib-copying.txt",
+          "idf/components/newlib/COPYING.NEWLIB"
+        ],
+        [
+          "C/math runtime source acknowledgments",
+          "newlib-source-notices.txt",
+          "notices/newlib-source-notices.txt"
+        ],
+        [
+          "C library and port header notices",
+          "newlib-header-notices.txt",
+          "notices/newlib-header-notices.txt"
+        ]
+      ]
+    },
+    {
+      "id": "gcc-runtime",
+      "title": "GNU C++ runtime and toolchain headers",
+      "version": "14.2.0 · esp-14.2.0_20251107",
+      "summary": "Free Software Foundation and contributors. Xtensa GCC supplied the linked libstdc++ support objects and runtime headers; libgcc.a was searched and members extracted, but no libgcc.a member contributed allocated bytes in this application. Source: https://github.com/espressif/gcc/tree/879d2053374fe5f4c001031f2239fd786e35a57d. The additional permission in GCC Runtime Library Exception 3.1 is conditional on independent modules and an eligible compilation process. The publisher must retain evidence that the released build meets those conditions; this notice is not a blanket GPL exemption. Header notices include Hewlett-Packard, Silicon Graphics, Boost and LLVM contributors.",
+      "documents": [
+        [
+          "GNU General Public License, version 3",
+          "gcc-gpl-3.txt",
+          "toolchain/share/licenses/gcc/COPYING3"
+        ],
+        [
+          "GCC Runtime Library Exception, version 3.1",
+          "gcc-runtime-exception.txt",
+          "toolchain/share/licenses/gcc/COPYING.RUNTIME"
+        ],
+        [
+          "C++ library contributor notices",
+          "gcc-header-notices.txt",
+          "notices/gcc-header-notices.txt"
+        ],
+        [
+          "Boost Software License 1.0",
+          "boost-license.txt",
+          "notices/boost-license.txt"
+        ],
+        [
+          "LLVM Project and parallel STL terms",
+          "llvm-pstl-license.txt",
+          "toolchain/share/licenses/gcc/libstdc++-v3/include/pstl/LICENSE.txt"
+        ]
+      ]
+    },
+    {
+      "id": "mozilla-ca-bundle",
+      "title": "Mozilla CA certificate collection",
+      "version": "2025-02-25",
+      "summary": "This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. The corresponding PEM source is included here and may be used under that licence. curl converted Mozilla’s NSS certdata.txt to PEM using mk-ca-bundle.pl 1.29; the collection is dated 25 February 2025. Espressif vendors the PEM and converts selected certificate subjects and public keys into a sorted, compact binary for use on the mirror. The public local-additions input contains no additional certificates. Source: https://github.com/espressif/esp-idf/tree/30aaf64524299d3bde422ca9a2848090d1bc5d0f/components/mbedtls/esp_crt_bundle. Collection licence: https://curl.se/docs/caextract.html#CA_cert_store_license; full terms: https://www.mozilla.org/MPL/2.0/. These terms cover the collection, not the unrelated firmware.",
+      "documents": [
+        [
+          "Mozilla Public License 2.0",
+          "mpl-2.0.txt",
+          "notices/MPL-2.0.txt"
+        ],
+        [
+          "Corresponding source: exact Mozilla collection (PEM)",
+          "mozilla-cacrt-all.pem",
+          "idf/components/mbedtls/esp_crt_bundle/cacrt_all.pem"
+        ],
+        [
+          "ESP-IDF local-additions input (comment-only PEM)",
+          "esp-idf-cacrt-local.pem",
+          "idf/components/mbedtls/esp_crt_bundle/cacrt_local.pem"
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,2406 @@
+# Reviewed ESP32-S3 application inputs, ESP-IDF v5.5.2. Not a distribution file.
+# placed = nonempty input section in a target memory region; extracted = selected but not placed.
+# Duplicate archive member basenames list all source candidates. Includes are compiler-recorded dependencies of placed objects.
+component build/esp-idf/app_update/libapp_update.a <- idf/components/app_update
+component build/esp-idf/bootloader_support/libbootloader_support.a <- idf/components/bootloader_support
+component build/esp-idf/bt/libbt.a <- idf/components/bt
+component build/esp-idf/cxx/libcxx.a <- idf/components/cxx
+component build/esp-idf/efuse/libefuse.a <- idf/components/efuse
+component build/esp-idf/esp-tls/libesp-tls.a <- idf/components/esp-tls
+component build/esp-idf/esp_app_format/libesp_app_format.a <- idf/components/esp_app_format
+component build/esp-idf/esp_coex/libesp_coex.a <- idf/components/esp_coex
+component build/esp-idf/esp_common/libesp_common.a <- idf/components/esp_common
+component build/esp-idf/esp_driver_gpio/libesp_driver_gpio.a <- idf/components/esp_driver_gpio
+component build/esp-idf/esp_driver_spi/libesp_driver_spi.a <- idf/components/esp_driver_spi
+component build/esp-idf/esp_driver_uart/libesp_driver_uart.a <- idf/components/esp_driver_uart
+component build/esp-idf/esp_driver_usb_serial_jtag/libesp_driver_usb_serial_jtag.a <- idf/components/esp_driver_usb_serial_jtag
+component build/esp-idf/esp_eth/libesp_eth.a <- idf/components/esp_eth
+component build/esp-idf/esp_event/libesp_event.a <- idf/components/esp_event
+component build/esp-idf/esp_http_client/libesp_http_client.a <- idf/components/esp_http_client
+component build/esp-idf/esp_http_server/libesp_http_server.a <- idf/components/esp_http_server
+component build/esp-idf/esp_https_server/libesp_https_server.a <- idf/components/esp_https_server
+component build/esp-idf/esp_hw_support/libesp_hw_support.a <- idf/components/esp_hw_support
+component build/esp-idf/esp_mm/libesp_mm.a <- idf/components/esp_mm
+component build/esp-idf/esp_netif/libesp_netif.a <- idf/components/esp_netif
+component build/esp-idf/esp_partition/libesp_partition.a <- idf/components/esp_partition
+component build/esp-idf/esp_phy/libesp_phy.a <- idf/components/esp_phy
+component build/esp-idf/esp_psram/libesp_psram.a <- idf/components/esp_psram
+component build/esp-idf/esp_ringbuf/libesp_ringbuf.a <- idf/components/esp_ringbuf
+component build/esp-idf/esp_rom/libesp_rom.a <- idf/components/esp_rom
+component build/esp-idf/esp_security/libesp_security.a <- idf/components/esp_security
+component build/esp-idf/esp_system/libesp_system.a <- idf/components/esp_system
+component build/esp-idf/esp_timer/libesp_timer.a <- idf/components/esp_timer
+component build/esp-idf/esp_vfs_console/libesp_vfs_console.a <- idf/components/esp_vfs_console
+component build/esp-idf/esp_wifi/libesp_wifi.a <- idf/components/esp_wifi
+component build/esp-idf/esphome__esp-hub75/libesphome__esp-hub75.a <- project/firmware/managed_components/esphome__esp-hub75
+component build/esp-idf/espressif__mdns/libespressif__mdns.a <- project/firmware/managed_components/espressif__mdns
+component build/esp-idf/freertos/libfreertos.a <- idf/components/freertos
+component build/esp-idf/gamekit/libgamekit.a <- project/gamekit
+component build/esp-idf/hal/libhal.a <- idf/components/hal
+component build/esp-idf/heap/libheap.a <- idf/components/heap
+component build/esp-idf/http_parser/libhttp_parser.a <- idf/components/http_parser
+component build/esp-idf/log/liblog.a <- idf/components/log
+component build/esp-idf/lwip/liblwip.a <- idf/components/lwip
+component build/esp-idf/main/libmain.a <- project/firmware/main
+component build/esp-idf/mbedtls/libmbedtls.a <- idf/components/mbedtls
+component build/esp-idf/mirror_core/libmirror_core.a <- project/core
+component build/esp-idf/newlib/libnewlib.a <- idf/components/newlib
+component build/esp-idf/nvs_flash/libnvs_flash.a <- idf/components/nvs_flash
+component build/esp-idf/nvs_sec_provider/libnvs_sec_provider.a <- idf/components/nvs_sec_provider
+component build/esp-idf/pthread/libpthread.a <- idf/components/pthread
+component build/esp-idf/soc/libsoc.a <- idf/components/soc
+component build/esp-idf/spi_flash/libspi_flash.a <- idf/components/spi_flash
+component build/esp-idf/spiffs/libspiffs.a <- idf/components/spiffs
+component build/esp-idf/tcp_transport/libtcp_transport.a <- idf/components/tcp_transport
+component build/esp-idf/vfs/libvfs.a <- idf/components/vfs
+component build/esp-idf/wpa_supplicant/libwpa_supplicant.a <- idf/components/wpa_supplicant
+component build/esp-idf/xtensa/libxtensa.a <- idf/components/xtensa
+direct build/CMakeFiles/smart_mirror.elf.dir/project_elf_src_esp32s3.c.obj <- build/project_elf_src_esp32s3.c
+extracted build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_common.c.obj)
+extracted build/esp-idf/efuse/libefuse.a(esp_efuse_api_key.c.obj)
+extracted build/esp-idf/efuse/libefuse.a(esp_efuse_fields.c.obj)
+extracted build/esp-idf/efuse/libefuse.a(esp_efuse_rtc_calib.c.obj)
+extracted build/esp-idf/esp_driver_spi/libesp_driver_spi.a(spi_common.c.obj)
+extracted build/esp-idf/esp_hw_support/libesp_hw_support.a(clk_ctrl_os.c.obj)
+extracted build/esp-idf/esp_hw_support/libesp_hw_support.a(clk_utils.c.obj)
+extracted build/esp-idf/esp_hw_support/libesp_hw_support.a(sleep_console.c.obj)
+extracted build/esp-idf/esp_hw_support/libesp_hw_support.a(sleep_cpu.c.obj)
+extracted build/esp-idf/esp_hw_support/libesp_hw_support.a(sleep_event.c.obj)
+extracted build/esp-idf/esp_hw_support/libesp_hw_support.a(sleep_modem.c.obj)
+extracted build/esp-idf/esp_hw_support/libesp_hw_support.a(spi_share_hw_ctrl.c.obj)
+extracted build/esp-idf/esp_netif/libesp_netif.a(ethernetif.c.obj)
+extracted build/esp-idf/esp_security/libesp_security.a(esp_hmac.c.obj)
+extracted build/esp-idf/esp_system/libesp_system.a(esp_ipc_isr_routines.S.obj)
+extracted build/esp-idf/esp_system/libesp_system.a(esp_system_console.c.obj)
+extracted build/esp-idf/esp_wifi/libesp_wifi.a(mesh_event.c.obj)
+extracted build/esp-idf/hal/libhal.a(adc_hal_common.c.obj)
+extracted build/esp-idf/hal/libhal.a(hmac_hal.c.obj)
+extracted build/esp-idf/hal/libhal.a(rtc_cntl_hal.c.obj)
+extracted build/esp-idf/hal/libhal.a(rtc_io_hal.c.obj)
+extracted build/esp-idf/hal/libhal.a(touch_sens_hal.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_aead.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_cipher.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_client.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_driver_wrappers_no_static.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_ecp.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_hash.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_mac.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_rsa.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_slot_management.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_crypto_storage.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_its_file.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(psa_util.c.obj)
+extracted build/esp-idf/mbedtls/mbedtls/library/libmbedx509.a(x509write.c.obj)
+extracted build/esp-idf/newlib/libnewlib.a(random.c.obj)
+extracted build/esp-idf/nvs_flash/libnvs_flash.a(nvs_encrypted_partition.cpp.obj)
+extracted build/esp-idf/soc/libsoc.a(gdma_periph.c.obj)
+extracted build/esp-idf/soc/libsoc.a(spi_periph.c.obj)
+extracted build/esp-idf/soc/libsoc.a(uart_periph.c.obj)
+extracted build/esp-idf/spiffs/libspiffs.a(spiffs_check.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(chap.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(des-internal.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(dh_group5.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(dh_groups.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_common.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_mschapv2.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_peap.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_peap_common.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_tls.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_tls_common.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_ttls.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eap_wsc_common.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(md4-internal.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(ms_funcs.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(mschapv2.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(tls_mbedtls.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wpa_debug.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wps.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wps_attr_build.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wps_attr_parse.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wps_attr_process.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wps_common.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wps_dev_attr.c.obj)
+extracted build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wps_enrollee.c.obj)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes_ccm.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes_cmac.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes_k1.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes_k2.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes_k3.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes_k4.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes_s1.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(co_list.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(co_utils.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ecc_p256.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(eif.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(h4tl.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(hci_fc.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ke.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ke_event.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ke_mem.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ke_queue.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ke_timer.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(led.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_disconnect.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_feat_exch.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_task.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_ver_exch.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_cca.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llm_task.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(misc.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rf_multi_antena.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rf_util.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(sch_alarm.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(sch_slice.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(sdk_config_hl.o)
+extracted idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(vshci.o)
+extracted idf/components/esp_coex/lib/esp32s3/libcoexist.a(coexist_hw.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_common.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_config.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_io.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_main.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_network.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_parent.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_quick.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_route.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_schedule.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_sleep.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_timer.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_utilities.o)
+extracted idf/components/esp_wifi/lib/esp32s3/libmesh.a(mesh_wifi.o)
+extracted idf/components/xtensa/esp32s3/libxt_hal.a(int_asm--set_intclear.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_addsubdf3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_ashldi3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_bswapdi2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_bswapsi2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_cmpdf2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_ctzdi2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_divdf3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_divdi3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_divsf3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_extendsfdf2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_ffsdi2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_fixdfdi.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_fixdfsi.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_fixunsdfsi.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_floatdidf.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_floatdisf.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_floatsidf.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_lshrdi3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_moddi3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_muldf3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_popcountsi2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_truncdfsf2.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_udivdi3.o)
+extracted toolchain/lib/gcc/xtensa-esp-elf/14.2.0/esp32s3/no-rtti/libgcc.a(_umoddi3.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-atoi.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-bzero.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-div.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-feof.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-ferror.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fgets.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fputc.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fputs.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-itoa.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-memchr.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-memcmp.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-memcpy.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-memmove.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-memset.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-mktime.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-putc.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-putchar.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-qsort.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-rand.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-rename.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-setbuf.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-setvbuf.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strcasecmp.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strcasestr.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strcat.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strchr.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strcmp.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strcpy.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strcspn.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strdup.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strdup_r.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strerror_r.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strlcat.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strlcpy.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strlen.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strncasecmp.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strncmp.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strncpy.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strndup.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strndup_r.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strnlen.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strrchr.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strstr.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sysstat.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-utoa.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-wbuf.o)
+extracted toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(eh_unex_handler.o)
+include build/config/sdkconfig.h
+include idf/components/app_update/include/esp_ota_ops.h
+include idf/components/bootloader_support/bootloader_flash/include/bootloader_flash.h
+include idf/components/bootloader_support/bootloader_flash/include/bootloader_flash_config.h
+include idf/components/bootloader_support/bootloader_flash/include/bootloader_flash_override.h
+include idf/components/bootloader_support/bootloader_flash/include/bootloader_flash_priv.h
+include idf/components/bootloader_support/bootloader_flash/include/flash_qio_mode.h
+include idf/components/bootloader_support/include/bootloader_clock.h
+include idf/components/bootloader_support/include/bootloader_common.h
+include idf/components/bootloader_support/include/bootloader_mem.h
+include idf/components/bootloader_support/include/bootloader_memory_utils.h
+include idf/components/bootloader_support/include/bootloader_random.h
+include idf/components/bootloader_support/include/bootloader_util.h
+include idf/components/bootloader_support/include/esp_app_format.h
+include idf/components/bootloader_support/include/esp_flash_encrypt.h
+include idf/components/bootloader_support/include/esp_flash_partitions.h
+include idf/components/bootloader_support/include/esp_image_format.h
+include idf/components/bootloader_support/include/esp_secure_boot.h
+include idf/components/bootloader_support/private_include/bootloader_config.h
+include idf/components/bootloader_support/private_include/bootloader_console.h
+include idf/components/bootloader_support/private_include/bootloader_init.h
+include idf/components/bootloader_support/private_include/bootloader_sha.h
+include idf/components/bootloader_support/private_include/bootloader_soc.h
+include idf/components/bootloader_support/private_include/bootloader_utility.h
+include idf/components/bt/common/hci_log/include/hci_log/bt_hci_log.h
+include idf/components/bt/common/include/bt_common.h
+include idf/components/bt/common/include/bt_user_config.h
+include idf/components/bt/host/nimble/esp-hci/include/esp_nimble_hci.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_att.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_eddystone.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_esp_gap.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_esp_gatt.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_esp_hs.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_gap.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_gatt.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs_adv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs_hci.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs_id.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs_log.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs_mbuf.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs_pvcy.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_hs_stop.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_ibeacon.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_l2cap.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_sm.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_store.h
+include idf/components/bt/host/nimble/nimble/nimble/host/include/host/ble_uuid.h
+include idf/components/bt/host/nimble/nimble/nimble/host/services/gap/include/services/gap/ble_svc_gap.h
+include idf/components/bt/host/nimble/nimble/nimble/host/services/gatt/include/services/gatt/ble_svc_gatt.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_att_cmd_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_att_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_eatt_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_gap_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_gatt_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_gattc_cache_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_adv_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_atomic_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_conn_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_flow_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_hci_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_id_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_mbuf_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_periodic_sync_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_pvcy_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_resolv_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_startup_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_l2cap_coc_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_l2cap_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_l2cap_sig_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_sm_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/src/ble_uuid_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/store/config/include/store/config/ble_store_config.h
+include idf/components/bt/host/nimble/nimble/nimble/host/store/config/src/ble_store_config_priv.h
+include idf/components/bt/host/nimble/nimble/nimble/host/util/include/host/util/util.h
+include idf/components/bt/host/nimble/nimble/nimble/include/nimble/ble.h
+include idf/components/bt/host/nimble/nimble/nimble/include/nimble/hci_common.h
+include idf/components/bt/host/nimble/nimble/nimble/include/nimble/nimble_npl.h
+include idf/components/bt/host/nimble/nimble/nimble/include/nimble/nimble_opt.h
+include idf/components/bt/host/nimble/nimble/nimble/include/nimble/nimble_opt_auto.h
+include idf/components/bt/host/nimble/nimble/nimble/transport/include/nimble/transport.h
+include idf/components/bt/host/nimble/nimble/nimble/transport/include/nimble/transport/monitor.h
+include idf/components/bt/host/nimble/nimble/nimble/transport/include/nimble/transport_impl.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/log/log.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/log_common/ignore.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/log_common/log_common.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/logcfg/logcfg.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/mem/mem.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/modlog/modlog.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/nimble/nimble_port.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/os/endian.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/os/os.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/os/os_error.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/os/os_mbuf.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/os/os_mempool.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/os/os_trace_api.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/os/queue.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/stats/stats.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/syscfg/syscfg.h
+include idf/components/bt/host/nimble/nimble/porting/nimble/include/sysinit/sysinit.h
+include idf/components/bt/host/nimble/nimble/porting/npl/freertos/include/nimble/nimble_npl_os.h
+include idf/components/bt/host/nimble/nimble/porting/npl/freertos/include/nimble/nimble_port_freertos.h
+include idf/components/bt/host/nimble/nimble/porting/npl/freertos/include/nimble/npl_freertos.h
+include idf/components/bt/host/nimble/port/include/esp_nimble_cfg.h
+include idf/components/bt/host/nimble/port/include/esp_nimble_mem.h
+include idf/components/bt/include/esp32c3/include/esp_bt.h
+include idf/components/bt/porting/include/bt_osi_mem.h
+include idf/components/efuse/esp32s3/include/esp_efuse_chip.h
+include idf/components/efuse/esp32s3/include/esp_efuse_rtc_calib.h
+include idf/components/efuse/esp32s3/include/esp_efuse_table.h
+include idf/components/efuse/esp32s3/private_include/esp_efuse_utility.h
+include idf/components/efuse/include/esp_efuse.h
+include idf/components/efuse/private_include/esp_efuse_utility.h
+include idf/components/esp-tls/esp-tls-crypto/esp_tls_crypto.h
+include idf/components/esp-tls/esp_tls.h
+include idf/components/esp-tls/esp_tls_errors.h
+include idf/components/esp-tls/private_include/esp_tls_error_capture_internal.h
+include idf/components/esp-tls/private_include/esp_tls_mbedtls.h
+include idf/components/esp-tls/private_include/esp_tls_platform_port.h
+include idf/components/esp-tls/private_include/esp_tls_private.h
+include idf/components/esp_app_format/include/esp_app_desc.h
+include idf/components/esp_bootloader_format/include/esp_bootloader_desc.h
+include idf/components/esp_coex/include/esp_coexist.h
+include idf/components/esp_coex/include/private/esp_coexist_adapter.h
+include idf/components/esp_coex/include/private/esp_coexist_debug.h
+include idf/components/esp_coex/include/private/esp_coexist_internal.h
+include idf/components/esp_coex/include/private/esp_modem_wrapper.h
+include idf/components/esp_common/include/esp_assert.h
+include idf/components/esp_common/include/esp_attr.h
+include idf/components/esp_common/include/esp_bit_defs.h
+include idf/components/esp_common/include/esp_check.h
+include idf/components/esp_common/include/esp_compiler.h
+include idf/components/esp_common/include/esp_err.h
+include idf/components/esp_common/include/esp_idf_version.h
+include idf/components/esp_common/include/esp_macros.h
+include idf/components/esp_common/include/esp_types.h
+include idf/components/esp_driver_gpio/include/driver/gpio.h
+include idf/components/esp_driver_gpio/include/driver/gpio_etm.h
+include idf/components/esp_driver_gpio/include/driver/lp_io.h
+include idf/components/esp_driver_gpio/include/driver/rtc_io.h
+include idf/components/esp_driver_gpio/include/esp_private/gpio.h
+include idf/components/esp_driver_spi/include/driver/spi_common.h
+include idf/components/esp_driver_spi/include/driver/spi_master.h
+include idf/components/esp_driver_uart/include/driver/esp_private/uart_vfs.h
+include idf/components/esp_driver_uart/include/driver/uart.h
+include idf/components/esp_driver_uart/include/driver/uart_select.h
+include idf/components/esp_driver_uart/include/driver/uart_vfs.h
+include idf/components/esp_driver_usb_serial_jtag/include/driver/esp_private/usb_serial_jtag_vfs.h
+include idf/components/esp_driver_usb_serial_jtag/include/driver/usb_serial_jtag.h
+include idf/components/esp_driver_usb_serial_jtag/include/driver/usb_serial_jtag_select.h
+include idf/components/esp_driver_usb_serial_jtag/include/driver/usb_serial_jtag_vfs.h
+include idf/components/esp_eth/include/esp_eth.h
+include idf/components/esp_eth/include/esp_eth_com.h
+include idf/components/esp_eth/include/esp_eth_driver.h
+include idf/components/esp_eth/include/esp_eth_mac.h
+include idf/components/esp_eth/include/esp_eth_mac_spi.h
+include idf/components/esp_eth/include/esp_eth_netif_glue.h
+include idf/components/esp_eth/include/esp_eth_phy.h
+include idf/components/esp_eth/include/esp_eth_spec.h
+include idf/components/esp_event/include/esp_event.h
+include idf/components/esp_event/include/esp_event_base.h
+include idf/components/esp_event/private_include/esp_event_internal.h
+include idf/components/esp_event/private_include/esp_event_private.h
+include idf/components/esp_http_client/include/esp_http_client.h
+include idf/components/esp_http_client/lib/include/http_auth.h
+include idf/components/esp_http_client/lib/include/http_header.h
+include idf/components/esp_http_client/lib/include/http_utils.h
+include idf/components/esp_http_server/include/esp_http_server.h
+include idf/components/esp_http_server/src/esp_httpd_priv.h
+include idf/components/esp_http_server/src/port/esp32/osal.h
+include idf/components/esp_http_server/src/util/ctrl_sock.h
+include idf/components/esp_https_ota/include/esp_https_ota.h
+include idf/components/esp_https_server/include/esp_https_server.h
+include idf/components/esp_hw_support/dma/gdma_priv.h
+include idf/components/esp_hw_support/dma/include/esp_private/gdma.h
+include idf/components/esp_hw_support/include/clk_ctrl_os.h
+include idf/components/esp_hw_support/include/esp_chip_info.h
+include idf/components/esp_hw_support/include/esp_clk_tree.h
+include idf/components/esp_hw_support/include/esp_cpu.h
+include idf/components/esp_hw_support/include/esp_crypto_lock.h
+include idf/components/esp_hw_support/include/esp_ds_err.h
+include idf/components/esp_hw_support/include/esp_etm.h
+include idf/components/esp_hw_support/include/esp_fault.h
+include idf/components/esp_hw_support/include/esp_hmac.h
+include idf/components/esp_hw_support/include/esp_interface.h
+include idf/components/esp_hw_support/include/esp_intr_alloc.h
+include idf/components/esp_hw_support/include/esp_intr_types.h
+include idf/components/esp_hw_support/include/esp_mac.h
+include idf/components/esp_hw_support/include/esp_memory_utils.h
+include idf/components/esp_hw_support/include/esp_memprot.h
+include idf/components/esp_hw_support/include/esp_memprot_err.h
+include idf/components/esp_hw_support/include/esp_memprot_types.h
+include idf/components/esp_hw_support/include/esp_private/adc_share_hw_ctrl.h
+include idf/components/esp_hw_support/include/esp_private/esp_clk.h
+include idf/components/esp_hw_support/include/esp_private/esp_clk_tree_common.h
+include idf/components/esp_hw_support/include/esp_private/esp_clk_utils.h
+include idf/components/esp_hw_support/include/esp_private/esp_crypto_lock_internal.h
+include idf/components/esp_hw_support/include/esp_private/esp_gpio_reserve.h
+include idf/components/esp_hw_support/include/esp_private/esp_memprot_internal.h
+include idf/components/esp_hw_support/include/esp_private/esp_sleep_internal.h
+include idf/components/esp_hw_support/include/esp_private/io_mux.h
+include idf/components/esp_hw_support/include/esp_private/periph_ctrl.h
+include idf/components/esp_hw_support/include/esp_private/regi2c_ctrl.h
+include idf/components/esp_hw_support/include/esp_private/rtc_clk.h
+include idf/components/esp_hw_support/include/esp_private/rtc_ctrl.h
+include idf/components/esp_hw_support/include/esp_private/sar_periph_ctrl.h
+include idf/components/esp_hw_support/include/esp_private/sleep_console.h
+include idf/components/esp_hw_support/include/esp_private/sleep_cpu.h
+include idf/components/esp_hw_support/include/esp_private/sleep_event.h
+include idf/components/esp_hw_support/include/esp_private/sleep_flash.h
+include idf/components/esp_hw_support/include/esp_private/sleep_gpio.h
+include idf/components/esp_hw_support/include/esp_private/sleep_modem.h
+include idf/components/esp_hw_support/include/esp_private/sleep_retention.h
+include idf/components/esp_hw_support/include/esp_private/sleep_usb.h
+include idf/components/esp_hw_support/include/esp_private/spi_share_hw_ctrl.h
+include idf/components/esp_hw_support/include/esp_private/systimer.h
+include idf/components/esp_hw_support/include/esp_private/uart_share_hw_ctrl.h
+include idf/components/esp_hw_support/include/esp_random.h
+include idf/components/esp_hw_support/include/esp_rtc_time.h
+include idf/components/esp_hw_support/include/esp_sleep.h
+include idf/components/esp_hw_support/include/hal/soc_hal.h
+include idf/components/esp_hw_support/include/hal/soc_ll.h
+include idf/components/esp_hw_support/include/soc/esp32s3/soc_memprot_types.h
+include idf/components/esp_hw_support/include/spinlock.h
+include idf/components/esp_hw_support/ldo/include/esp_ldo_regulator.h
+include idf/components/esp_hw_support/mspi_timing_tuning/include/esp_private/mspi_timing_config.h
+include idf/components/esp_hw_support/mspi_timing_tuning/include/esp_private/mspi_timing_tuning.h
+include idf/components/esp_hw_support/mspi_timing_tuning/include/esp_private/mspi_timing_types.h
+include idf/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_tuning_configs.h
+include idf/components/esp_hw_support/mspi_timing_tuning/tuning_scheme_impl/include/esp_private/mspi_timing_by_dqs.h
+include idf/components/esp_hw_support/mspi_timing_tuning/tuning_scheme_impl/include/esp_private/mspi_timing_by_flash_delay.h
+include idf/components/esp_hw_support/mspi_timing_tuning/tuning_scheme_impl/include/esp_private/mspi_timing_by_mspi_delay.h
+include idf/components/esp_hw_support/mspi_timing_tuning/tuning_scheme_impl/include/esp_private/mspi_timing_impl_types.h
+include idf/components/esp_hw_support/port/esp32s3/include/soc/rtc.h
+include idf/components/esp_hw_support/port/include/esp_hw_log.h
+include idf/components/esp_hw_support/power_supply/include/esp_brownout.h
+include idf/components/esp_hw_support/power_supply/include/esp_private/brownout.h
+include idf/components/esp_hw_support/power_supply/include/esp_private/vbat.h
+include idf/components/esp_mm/ext_mem_layout.h
+include idf/components/esp_mm/include/esp_cache.h
+include idf/components/esp_mm/include/esp_mmu_map.h
+include idf/components/esp_mm/include/esp_private/esp_cache_esp32_private.h
+include idf/components/esp_mm/include/esp_private/esp_cache_private.h
+include idf/components/esp_mm/include/esp_private/esp_mmu_map_private.h
+include idf/components/esp_netif/include/esp_netif.h
+include idf/components/esp_netif/include/esp_netif_defaults.h
+include idf/components/esp_netif/include/esp_netif_ip_addr.h
+include idf/components/esp_netif/include/esp_netif_net_stack.h
+include idf/components/esp_netif/include/esp_netif_ppp.h
+include idf/components/esp_netif/include/esp_netif_sntp.h
+include idf/components/esp_netif/include/esp_netif_types.h
+include idf/components/esp_netif/include/lwip/esp_netif_net_stack.h
+include idf/components/esp_netif/include/lwip/esp_pbuf_ref.h
+include idf/components/esp_netif/lwip/esp_netif_lwip_internal.h
+include idf/components/esp_netif/lwip/esp_netif_lwip_ppp.h
+include idf/components/esp_netif/private_include/esp_netif_private.h
+include idf/components/esp_partition/include/esp_partition.h
+include idf/components/esp_phy/esp32s3/include/phy_init_data.h
+include idf/components/esp_phy/include/esp_phy.h
+include idf/components/esp_phy/include/esp_phy_init.h
+include idf/components/esp_phy/include/esp_private/phy.h
+include idf/components/esp_pm/include/esp_pm.h
+include idf/components/esp_pm/include/esp_private/pm_impl.h
+include idf/components/esp_psram/device/include/esp_private/esp_psram_impl.h
+include idf/components/esp_psram/include/esp_private/esp_psram_extram.h
+include idf/components/esp_psram/include/esp_private/esp_psram_io.h
+include idf/components/esp_psram/include/esp_psram.h
+include idf/components/esp_psram/xip_impl/include/esp_private/mmu_psram_flash.h
+include idf/components/esp_ringbuf/include/freertos/ringbuf.h
+include idf/components/esp_rom/esp32s3/esp_rom_caps.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/apb_backup_dma.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/cache.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/efuse.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/ets_sys.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/libc_stubs.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/opi_flash.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/rom_layout.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/rsa_pss.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/rtc.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/secure_boot.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/sha.h
+include idf/components/esp_rom/esp32s3/include/esp32s3/rom/spi_flash.h
+include idf/components/esp_rom/include/esp_rom_crc.h
+include idf/components/esp_rom/include/esp_rom_efuse.h
+include idf/components/esp_rom/include/esp_rom_gpio.h
+include idf/components/esp_rom/include/esp_rom_lldesc.h
+include idf/components/esp_rom/include/esp_rom_md5.h
+include idf/components/esp_rom/include/esp_rom_regi2c.h
+include idf/components/esp_rom/include/esp_rom_spiflash.h
+include idf/components/esp_rom/include/esp_rom_spiflash_defs.h
+include idf/components/esp_rom/include/esp_rom_sys.h
+include idf/components/esp_rom/include/esp_rom_uart.h
+include idf/components/esp_security/include/esp_crypto_periph_clk.h
+include idf/components/esp_security/src/esp32s3/esp_crypto_clk.h
+include idf/components/esp_security/src/esp_security_priv.h
+include idf/components/esp_system/include/esp_debug_helpers.h
+include idf/components/esp_system/include/esp_freertos_hooks.h
+include idf/components/esp_system/include/esp_ipc.h
+include idf/components/esp_system/include/esp_ipc_isr.h
+include idf/components/esp_system/include/esp_private/critical_section.h
+include idf/components/esp_system/include/esp_private/crosscore_int.h
+include idf/components/esp_system/include/esp_private/esp_int_wdt.h
+include idf/components/esp_system/include/esp_private/esp_ipc.h
+include idf/components/esp_system/include/esp_private/esp_ipc_isr.h
+include idf/components/esp_system/include/esp_private/esp_system_attr.h
+include idf/components/esp_system/include/esp_private/esp_task_wdt.h
+include idf/components/esp_system/include/esp_private/esp_task_wdt_impl.h
+include idf/components/esp_system/include/esp_private/panic_internal.h
+include idf/components/esp_system/include/esp_private/startup_internal.h
+include idf/components/esp_system/include/esp_private/system_internal.h
+include idf/components/esp_system/include/esp_private/usb_console.h
+include idf/components/esp_system/include/esp_system.h
+include idf/components/esp_system/include/esp_system_console.h
+include idf/components/esp_system/include/esp_task.h
+include idf/components/esp_system/include/esp_task_wdt.h
+include idf/components/esp_system/include/esp_xt_wdt.h
+include idf/components/esp_system/port/include/esp_clk_internal.h
+include idf/components/esp_system/port/include/port/panic_funcs.h
+include idf/components/esp_system/port/include/private/esp_private/cache_err_int.h
+include idf/components/esp_system/port/include/private/esp_private/esp_ipc_isr_port.h
+include idf/components/esp_system/port/include/private/esp_private/image_process.h
+include idf/components/esp_timer/include/esp_private/esp_timer_private.h
+include idf/components/esp_timer/include/esp_timer.h
+include idf/components/esp_timer/private_include/esp_timer_impl.h
+include idf/components/esp_vfs_console/include/esp_private/esp_vfs_cdcacm.h
+include idf/components/esp_vfs_console/include/esp_vfs_cdcacm.h
+include idf/components/esp_vfs_console/include/esp_vfs_console.h
+include idf/components/esp_wifi/include/esp_mesh.h
+include idf/components/esp_wifi/include/esp_mesh_internal.h
+include idf/components/esp_wifi/include/esp_now.h
+include idf/components/esp_wifi/include/esp_private/esp_wifi_private.h
+include idf/components/esp_wifi/include/esp_private/wifi.h
+include idf/components/esp_wifi/include/esp_private/wifi_os_adapter.h
+include idf/components/esp_wifi/include/esp_private/wifi_types.h
+include idf/components/esp_wifi/include/esp_smartconfig.h
+include idf/components/esp_wifi/include/esp_wifi.h
+include idf/components/esp_wifi/include/esp_wifi_crypto_types.h
+include idf/components/esp_wifi/include/esp_wifi_default.h
+include idf/components/esp_wifi/include/esp_wifi_netif.h
+include idf/components/esp_wifi/include/esp_wifi_types.h
+include idf/components/esp_wifi/include/esp_wifi_types_generic.h
+include idf/components/esp_wifi/include/local/esp_wifi_types_native.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/FreeRTOS.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/deprecated_definitions.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/event_groups.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/list.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/message_buffer.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/mpu_wrappers.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/portable.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/projdefs.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/queue.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/semphr.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/stack_macros.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/stream_buffer.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/task.h
+include idf/components/freertos/FreeRTOS-Kernel/include/freertos/timers.h
+include idf/components/freertos/FreeRTOS-Kernel/portable/xtensa/include/freertos/portbenchmark.h
+include idf/components/freertos/FreeRTOS-Kernel/portable/xtensa/include/freertos/portmacro.h
+include idf/components/freertos/FreeRTOS-Kernel/portable/xtensa/include/freertos/xtensa_rtos.h
+include idf/components/freertos/config/include/freertos/FreeRTOSConfig.h
+include idf/components/freertos/config/xtensa/include/freertos/FreeRTOSConfig_arch.h
+include idf/components/freertos/esp_additions/freertos_tasks_c_additions.h
+include idf/components/freertos/esp_additions/include/esp_private/freertos_debug.h
+include idf/components/freertos/esp_additions/include/esp_private/freertos_idf_additions_priv.h
+include idf/components/freertos/esp_additions/include/freertos/idf_additions.h
+include idf/components/freertos/port_systick.h
+include idf/components/hal/esp32s3/include/hal/adc_ll.h
+include idf/components/hal/esp32s3/include/hal/aes_ll.h
+include idf/components/hal/esp32s3/include/hal/brownout_ll.h
+include idf/components/hal/esp32s3/include/hal/cache_ll.h
+include idf/components/hal/esp32s3/include/hal/clk_gate_ll.h
+include idf/components/hal/esp32s3/include/hal/clk_tree_ll.h
+include idf/components/hal/esp32s3/include/hal/cpu_utility_ll.h
+include idf/components/hal/esp32s3/include/hal/crosscore_int_ll.h
+include idf/components/hal/esp32s3/include/hal/ds_ll.h
+include idf/components/hal/esp32s3/include/hal/efuse_hal.h
+include idf/components/hal/esp32s3/include/hal/efuse_ll.h
+include idf/components/hal/esp32s3/include/hal/gdma_ll.h
+include idf/components/hal/esp32s3/include/hal/gpio_ll.h
+include idf/components/hal/esp32s3/include/hal/gpspi_flash_ll.h
+include idf/components/hal/esp32s3/include/hal/hmac_ll.h
+include idf/components/hal/esp32s3/include/hal/memprot_ll.h
+include idf/components/hal/esp32s3/include/hal/mmu_ll.h
+include idf/components/hal/esp32s3/include/hal/mpi_ll.h
+include idf/components/hal/esp32s3/include/hal/mpu_ll.h
+include idf/components/hal/esp32s3/include/hal/mspi_ll.h
+include idf/components/hal/esp32s3/include/hal/mwdt_ll.h
+include idf/components/hal/esp32s3/include/hal/regi2c_ctrl_ll.h
+include idf/components/hal/esp32s3/include/hal/rtc_cntl_ll.h
+include idf/components/hal/esp32s3/include/hal/rtc_io_ll.h
+include idf/components/hal/esp32s3/include/hal/rwdt_ll.h
+include idf/components/hal/esp32s3/include/hal/sar_ctrl_ll.h
+include idf/components/hal/esp32s3/include/hal/sha_ll.h
+include idf/components/hal/esp32s3/include/hal/spi_flash_encrypted_ll.h
+include idf/components/hal/esp32s3/include/hal/spi_flash_ll.h
+include idf/components/hal/esp32s3/include/hal/spimem_flash_ll.h
+include idf/components/hal/esp32s3/include/hal/systimer_ll.h
+include idf/components/hal/esp32s3/include/hal/temperature_sensor_ll.h
+include idf/components/hal/esp32s3/include/hal/timer_ll.h
+include idf/components/hal/esp32s3/include/hal/touch_sensor_ll.h
+include idf/components/hal/esp32s3/include/hal/uart_ll.h
+include idf/components/hal/esp32s3/include/hal/usb_serial_jtag_ll.h
+include idf/components/hal/include/hal/adc_hal_common.h
+include idf/components/hal/include/hal/adc_types.h
+include idf/components/hal/include/hal/adc_types_private.h
+include idf/components/hal/include/hal/aes_hal.h
+include idf/components/hal/include/hal/aes_types.h
+include idf/components/hal/include/hal/apm_hal.h
+include idf/components/hal/include/hal/brownout_hal.h
+include idf/components/hal/include/hal/cache_hal.h
+include idf/components/hal/include/hal/cache_types.h
+include idf/components/hal/include/hal/clk_tree_hal.h
+include idf/components/hal/include/hal/dma_types.h
+include idf/components/hal/include/hal/ds_types.h
+include idf/components/hal/include/hal/ecdsa_types.h
+include idf/components/hal/include/hal/efuse_hal.h
+include idf/components/hal/include/hal/esp_flash_err.h
+include idf/components/hal/include/hal/eth_types.h
+include idf/components/hal/include/hal/gdma_hal.h
+include idf/components/hal/include/hal/gdma_hal_ahb.h
+include idf/components/hal/include/hal/gdma_hal_axi.h
+include idf/components/hal/include/hal/gdma_types.h
+include idf/components/hal/include/hal/gpio_hal.h
+include idf/components/hal/include/hal/gpio_types.h
+include idf/components/hal/include/hal/hmac_types.h
+include idf/components/hal/include/hal/ldo_types.h
+include idf/components/hal/include/hal/memprot_types.h
+include idf/components/hal/include/hal/mmu_hal.h
+include idf/components/hal/include/hal/mmu_types.h
+include idf/components/hal/include/hal/mpi_hal.h
+include idf/components/hal/include/hal/mpi_types.h
+include idf/components/hal/include/hal/mpu_hal.h
+include idf/components/hal/include/hal/mpu_types.h
+include idf/components/hal/include/hal/psdet_types.h
+include idf/components/hal/include/hal/rtc_hal.h
+include idf/components/hal/include/hal/rtc_io_hal.h
+include idf/components/hal/include/hal/rtc_io_types.h
+include idf/components/hal/include/hal/sha_hal.h
+include idf/components/hal/include/hal/sha_types.h
+include idf/components/hal/include/hal/spi_flash_encrypt_hal.h
+include idf/components/hal/include/hal/spi_flash_encrypt_types.h
+include idf/components/hal/include/hal/spi_flash_hal.h
+include idf/components/hal/include/hal/spi_flash_types.h
+include idf/components/hal/include/hal/spi_types.h
+include idf/components/hal/include/hal/systimer_hal.h
+include idf/components/hal/include/hal/systimer_types.h
+include idf/components/hal/include/hal/temperature_sensor_types.h
+include idf/components/hal/include/hal/timer_hal.h
+include idf/components/hal/include/hal/timer_types.h
+include idf/components/hal/include/hal/touch_sens_hal.h
+include idf/components/hal/include/hal/touch_sens_types.h
+include idf/components/hal/include/hal/touch_sensor_legacy_types.h
+include idf/components/hal/include/hal/uart_hal.h
+include idf/components/hal/include/hal/uart_types.h
+include idf/components/hal/include/hal/usb_serial_jtag_types.h
+include idf/components/hal/include/hal/wdt_hal.h
+include idf/components/hal/include/hal/wdt_types.h
+include idf/components/hal/platform_port/include/hal/assert.h
+include idf/components/hal/platform_port/include/hal/config.h
+include idf/components/hal/platform_port/include/hal/log.h
+include idf/components/hal/platform_port/include/hal/misc.h
+include idf/components/hal/platform_port/include/hal/regi2c_ctrl.h
+include idf/components/hal/spi_flash_hal_common.inc
+include idf/components/heap/heap_private.h
+include idf/components/heap/include/esp_heap_caps.h
+include idf/components/heap/include/esp_heap_caps_init.h
+include idf/components/heap/include/heap_memory_layout.h
+include idf/components/heap/include/multi_heap.h
+include idf/components/heap/include/soc/soc_memory_layout.h
+include idf/components/heap/multi_heap_config.h
+include idf/components/heap/multi_heap_internal.h
+include idf/components/heap/multi_heap_platform.h
+include idf/components/heap/private_include/esp_heap_task_info_internal.h
+include idf/components/heap/tlsf/include/tlsf.h
+include idf/components/heap/tlsf/tlsf_block_functions.h
+include idf/components/heap/tlsf/tlsf_control_functions.h
+include idf/components/http_parser/http_parser.h
+include idf/components/log/include/esp_log.h
+include idf/components/log/include/esp_log_args.h
+include idf/components/log/include/esp_log_attr.h
+include idf/components/log/include/esp_log_buffer.h
+include idf/components/log/include/esp_log_color.h
+include idf/components/log/include/esp_log_config.h
+include idf/components/log/include/esp_log_format.h
+include idf/components/log/include/esp_log_level.h
+include idf/components/log/include/esp_log_timestamp.h
+include idf/components/log/include/esp_log_write.h
+include idf/components/log/include/esp_private/log_attr.h
+include idf/components/log/include/esp_private/log_format.h
+include idf/components/log/include/esp_private/log_level.h
+include idf/components/log/include/esp_private/log_lock.h
+include idf/components/log/include/esp_private/log_message.h
+include idf/components/log/include/esp_private/log_print.h
+include idf/components/log/include/esp_private/log_timestamp.h
+include idf/components/log/include/esp_private/log_util.h
+include idf/components/log/src/log_level/tag_log_level/cache/log_cache.h
+include idf/components/log/src/log_level/tag_log_level/linked_list/log_linked_list.h
+include idf/components/lwip/include/apps/dhcpserver/dhcpserver.h
+include idf/components/lwip/include/apps/dhcpserver/dhcpserver_options.h
+include idf/components/lwip/include/apps/esp_ping.h
+include idf/components/lwip/include/apps/esp_sntp.h
+include idf/components/lwip/include/lwip/netdb.h
+include idf/components/lwip/include/lwip/sockets.h
+include idf/components/lwip/lwip/src/include/lwip/acd.h
+include idf/components/lwip/lwip/src/include/lwip/altcp.h
+include idf/components/lwip/lwip/src/include/lwip/api.h
+include idf/components/lwip/lwip/src/include/lwip/apps/sntp.h
+include idf/components/lwip/lwip/src/include/lwip/apps/sntp_opts.h
+include idf/components/lwip/lwip/src/include/lwip/arch.h
+include idf/components/lwip/lwip/src/include/lwip/autoip.h
+include idf/components/lwip/lwip/src/include/lwip/debug.h
+include idf/components/lwip/lwip/src/include/lwip/def.h
+include idf/components/lwip/lwip/src/include/lwip/dhcp.h
+include idf/components/lwip/lwip/src/include/lwip/dhcp6.h
+include idf/components/lwip/lwip/src/include/lwip/dns.h
+include idf/components/lwip/lwip/src/include/lwip/err.h
+include idf/components/lwip/lwip/src/include/lwip/errno.h
+include idf/components/lwip/lwip/src/include/lwip/etharp.h
+include idf/components/lwip/lwip/src/include/lwip/ethip6.h
+include idf/components/lwip/lwip/src/include/lwip/icmp.h
+include idf/components/lwip/lwip/src/include/lwip/icmp6.h
+include idf/components/lwip/lwip/src/include/lwip/if_api.h
+include idf/components/lwip/lwip/src/include/lwip/igmp.h
+include idf/components/lwip/lwip/src/include/lwip/inet.h
+include idf/components/lwip/lwip/src/include/lwip/inet_chksum.h
+include idf/components/lwip/lwip/src/include/lwip/init.h
+include idf/components/lwip/lwip/src/include/lwip/ip.h
+include idf/components/lwip/lwip/src/include/lwip/ip4.h
+include idf/components/lwip/lwip/src/include/lwip/ip4_addr.h
+include idf/components/lwip/lwip/src/include/lwip/ip4_frag.h
+include idf/components/lwip/lwip/src/include/lwip/ip4_napt.h
+include idf/components/lwip/lwip/src/include/lwip/ip6.h
+include idf/components/lwip/lwip/src/include/lwip/ip6_addr.h
+include idf/components/lwip/lwip/src/include/lwip/ip6_frag.h
+include idf/components/lwip/lwip/src/include/lwip/ip6_zone.h
+include idf/components/lwip/lwip/src/include/lwip/ip_addr.h
+include idf/components/lwip/lwip/src/include/lwip/mem.h
+include idf/components/lwip/lwip/src/include/lwip/memp.h
+include idf/components/lwip/lwip/src/include/lwip/mld6.h
+include idf/components/lwip/lwip/src/include/lwip/nd6.h
+include idf/components/lwip/lwip/src/include/lwip/netbuf.h
+include idf/components/lwip/lwip/src/include/lwip/netdb.h
+include idf/components/lwip/lwip/src/include/lwip/netif.h
+include idf/components/lwip/lwip/src/include/lwip/opt.h
+include idf/components/lwip/lwip/src/include/lwip/pbuf.h
+include idf/components/lwip/lwip/src/include/lwip/priv/api_msg.h
+include idf/components/lwip/lwip/src/include/lwip/priv/mem_priv.h
+include idf/components/lwip/lwip/src/include/lwip/priv/memp_priv.h
+include idf/components/lwip/lwip/src/include/lwip/priv/memp_std.h
+include idf/components/lwip/lwip/src/include/lwip/priv/nd6_priv.h
+include idf/components/lwip/lwip/src/include/lwip/priv/raw_priv.h
+include idf/components/lwip/lwip/src/include/lwip/priv/sockets_priv.h
+include idf/components/lwip/lwip/src/include/lwip/priv/tcp_priv.h
+include idf/components/lwip/lwip/src/include/lwip/priv/tcpip_priv.h
+include idf/components/lwip/lwip/src/include/lwip/prot/acd.h
+include idf/components/lwip/lwip/src/include/lwip/prot/dhcp.h
+include idf/components/lwip/lwip/src/include/lwip/prot/dns.h
+include idf/components/lwip/lwip/src/include/lwip/prot/etharp.h
+include idf/components/lwip/lwip/src/include/lwip/prot/ethernet.h
+include idf/components/lwip/lwip/src/include/lwip/prot/iana.h
+include idf/components/lwip/lwip/src/include/lwip/prot/icmp.h
+include idf/components/lwip/lwip/src/include/lwip/prot/icmp6.h
+include idf/components/lwip/lwip/src/include/lwip/prot/ieee.h
+include idf/components/lwip/lwip/src/include/lwip/prot/igmp.h
+include idf/components/lwip/lwip/src/include/lwip/prot/ip.h
+include idf/components/lwip/lwip/src/include/lwip/prot/ip4.h
+include idf/components/lwip/lwip/src/include/lwip/prot/ip6.h
+include idf/components/lwip/lwip/src/include/lwip/prot/mld6.h
+include idf/components/lwip/lwip/src/include/lwip/prot/nd6.h
+include idf/components/lwip/lwip/src/include/lwip/prot/tcp.h
+include idf/components/lwip/lwip/src/include/lwip/prot/udp.h
+include idf/components/lwip/lwip/src/include/lwip/raw.h
+include idf/components/lwip/lwip/src/include/lwip/snmp.h
+include idf/components/lwip/lwip/src/include/lwip/sockets.h
+include idf/components/lwip/lwip/src/include/lwip/stats.h
+include idf/components/lwip/lwip/src/include/lwip/sys.h
+include idf/components/lwip/lwip/src/include/lwip/tcp.h
+include idf/components/lwip/lwip/src/include/lwip/tcpbase.h
+include idf/components/lwip/lwip/src/include/lwip/tcpip.h
+include idf/components/lwip/lwip/src/include/lwip/timeouts.h
+include idf/components/lwip/lwip/src/include/lwip/udp.h
+include idf/components/lwip/lwip/src/include/netif/etharp.h
+include idf/components/lwip/lwip/src/include/netif/ethernet.h
+include idf/components/lwip/lwip/src/include/netif/ppp/ppp_impl.h
+include idf/components/lwip/lwip/src/include/netif/ppp/ppp_opts.h
+include idf/components/lwip/port/esp32xx/include/arch/cc.h
+include idf/components/lwip/port/esp32xx/include/arch/vfs_lwip.h
+include idf/components/lwip/port/esp32xx/include/sys/socket.h
+include idf/components/lwip/port/freertos/include/arch/sys_arch.h
+include idf/components/lwip/port/include/arpa/inet.h
+include idf/components/lwip/port/include/lwip_default_hooks.h
+include idf/components/lwip/port/include/lwipopts.h
+include idf/components/lwip/port/include/netdb.h
+include idf/components/lwip/port/include/netif/dhcp_state.h
+include idf/components/lwip/port/include/netinet/in.h
+include idf/components/lwip/port/include/netinet/tcp.h
+include idf/components/lwip/port/include/sntp/sntp_get_set_time.h
+include idf/components/lwip/port/include/sockets_ext.h
+include idf/components/mbedtls/esp_crt_bundle/include/esp_crt_bundle.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/aes.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/aria.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/asn1.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/asn1write.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/base64.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/bignum.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/build_info.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ccm.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/chacha20.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/chachapoly.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/check_config.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/cipher.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/cmac.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/config_adjust_legacy_crypto.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/config_adjust_psa_from_legacy.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/config_adjust_psa_superset_legacy.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/config_adjust_ssl.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/config_adjust_x509.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/config_psa.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/constant_time.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ctr_drbg.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/debug.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/des.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ecdh.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ecdsa.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ecjpake.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ecp.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/entropy.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/error.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/gcm.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/hmac_drbg.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/mbedtls_config.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/md.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/md5.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/net_sockets.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/nist_kw.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/oid.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/pem.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/pk.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/pkcs12.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/pkcs5.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/platform.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/platform_time.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/platform_util.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/poly1305.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/private_access.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/psa_util.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ripemd160.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/rsa.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/sha1.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/sha256.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/sha3.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/sha512.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ssl.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/ssl_ciphersuites.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/threading.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/version.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/x509.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/x509_crl.h
+include idf/components/mbedtls/mbedtls/include/mbedtls/x509_crt.h
+include idf/components/mbedtls/mbedtls/include/psa/build_info.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_adjust_auto_enabled.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_adjust_config_dependencies.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_adjust_config_key_pair_types.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_adjust_config_synonyms.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_builtin_composites.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_builtin_key_derivation.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_builtin_primitives.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_compat.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_driver_common.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_driver_contexts_composites.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_driver_contexts_key_derivation.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_driver_contexts_primitives.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_extra.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_legacy.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_platform.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_sizes.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_struct.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_types.h
+include idf/components/mbedtls/mbedtls/include/psa/crypto_values.h
+include idf/components/mbedtls/mbedtls/library/aesce.h
+include idf/components/mbedtls/mbedtls/library/aesni.h
+include idf/components/mbedtls/mbedtls/library/alignment.h
+include idf/components/mbedtls/mbedtls/library/base64_internal.h
+include idf/components/mbedtls/mbedtls/library/bignum_core.h
+include idf/components/mbedtls/mbedtls/library/bignum_core_invasive.h
+include idf/components/mbedtls/mbedtls/library/bignum_internal.h
+include idf/components/mbedtls/mbedtls/library/bignum_mod.h
+include idf/components/mbedtls/mbedtls/library/bn_mul.h
+include idf/components/mbedtls/mbedtls/library/cipher_invasive.h
+include idf/components/mbedtls/mbedtls/library/cipher_wrap.h
+include idf/components/mbedtls/mbedtls/library/common.h
+include idf/components/mbedtls/mbedtls/library/constant_time_impl.h
+include idf/components/mbedtls/mbedtls/library/constant_time_internal.h
+include idf/components/mbedtls/mbedtls/library/ctr.h
+include idf/components/mbedtls/mbedtls/library/debug_internal.h
+include idf/components/mbedtls/mbedtls/library/ecp_internal_alt.h
+include idf/components/mbedtls/mbedtls/library/ecp_invasive.h
+include idf/components/mbedtls/mbedtls/library/entropy_poll.h
+include idf/components/mbedtls/mbedtls/library/md_psa.h
+include idf/components/mbedtls/mbedtls/library/md_wrap.h
+include idf/components/mbedtls/mbedtls/library/pk_internal.h
+include idf/components/mbedtls/mbedtls/library/pk_wrap.h
+include idf/components/mbedtls/mbedtls/library/pkwrite.h
+include idf/components/mbedtls/mbedtls/library/psa_util_internal.h
+include idf/components/mbedtls/mbedtls/library/rsa_alt_helpers.h
+include idf/components/mbedtls/mbedtls/library/rsa_internal.h
+include idf/components/mbedtls/mbedtls/library/ssl_ciphersuites_internal.h
+include idf/components/mbedtls/mbedtls/library/ssl_client.h
+include idf/components/mbedtls/mbedtls/library/ssl_debug_helpers.h
+include idf/components/mbedtls/mbedtls/library/ssl_misc.h
+include idf/components/mbedtls/mbedtls/library/ssl_tls13_keys.h
+include idf/components/mbedtls/mbedtls/library/x509_internal.h
+include idf/components/mbedtls/port/aes/dma/include/esp_aes_dma_priv.h
+include idf/components/mbedtls/port/aes/include/esp_aes_internal.h
+include idf/components/mbedtls/port/include/aes/esp_aes.h
+include idf/components/mbedtls/port/include/aes/esp_aes_gcm.h
+include idf/components/mbedtls/port/include/aes_alt.h
+include idf/components/mbedtls/port/include/bignum_impl.h
+include idf/components/mbedtls/port/include/entropy_poll.h
+include idf/components/mbedtls/port/include/esp_crypto_dma.h
+include idf/components/mbedtls/port/include/esp_crypto_shared_gdma.h
+include idf/components/mbedtls/port/include/esp_mem.h
+include idf/components/mbedtls/port/include/gcm_alt.h
+include idf/components/mbedtls/port/include/mbedtls/bignum.h
+include idf/components/mbedtls/port/include/mbedtls/ecp.h
+include idf/components/mbedtls/port/include/mbedtls/esp_config.h
+include idf/components/mbedtls/port/include/mbedtls/esp_debug.h
+include idf/components/mbedtls/port/include/mbedtls/esp_mbedtls_dynamic.h
+include idf/components/mbedtls/port/include/mbedtls/esp_mbedtls_random.h
+include idf/components/mbedtls/port/include/mbedtls/gcm.h
+include idf/components/mbedtls/port/include/md/esp_md.h
+include idf/components/mbedtls/port/include/md5_alt.h
+include idf/components/mbedtls/port/include/sha/sha_core.h
+include idf/components/mbedtls/port/include/sha1_alt.h
+include idf/components/mbedtls/port/include/sha256_alt.h
+include idf/components/mbedtls/port/include/sha512_alt.h
+include idf/components/mbedtls/port/sha/core/include/esp_sha_dma_priv.h
+include idf/components/mbedtls/port/sha/core/include/esp_sha_internal.h
+include idf/components/newlib/platform_include/assert.h
+include idf/components/newlib/platform_include/endian.h
+include idf/components/newlib/platform_include/esp_newlib.h
+include idf/components/newlib/platform_include/net/if.h
+include idf/components/newlib/platform_include/pthread.h
+include idf/components/newlib/platform_include/semaphore.h
+include idf/components/newlib/platform_include/stdio.h
+include idf/components/newlib/platform_include/sys/dirent.h
+include idf/components/newlib/platform_include/sys/errno.h
+include idf/components/newlib/platform_include/sys/ioctl.h
+include idf/components/newlib/platform_include/sys/lock.h
+include idf/components/newlib/platform_include/sys/poll.h
+include idf/components/newlib/platform_include/sys/random.h
+include idf/components/newlib/platform_include/sys/reent.h
+include idf/components/newlib/platform_include/sys/select.h
+include idf/components/newlib/platform_include/sys/termios.h
+include idf/components/newlib/platform_include/sys/time.h
+include idf/components/newlib/platform_include/sys/unistd.h
+include idf/components/newlib/platform_include/sys/utime.h
+include idf/components/newlib/platform_include/time.h
+include idf/components/newlib/priv_include/esp_stdatomic.h
+include idf/components/newlib/priv_include/esp_time_impl.h
+include idf/components/nvs_flash/include/nvs.h
+include idf/components/nvs_flash/include/nvs_flash.h
+include idf/components/nvs_flash/include/nvs_handle.hpp
+include idf/components/nvs_flash/private_include/nvs_constants.h
+include idf/components/nvs_flash/private_include/nvs_internal.h
+include idf/components/nvs_flash/src/compressed_enum_table.hpp
+include idf/components/nvs_flash/src/intrusive_list.h
+include idf/components/nvs_flash/src/nvs.hpp
+include idf/components/nvs_flash/src/nvs_encrypted_partition.hpp
+include idf/components/nvs_flash/src/nvs_handle_simple.hpp
+include idf/components/nvs_flash/src/nvs_item_hash_list.hpp
+include idf/components/nvs_flash/src/nvs_memory_management.hpp
+include idf/components/nvs_flash/src/nvs_page.hpp
+include idf/components/nvs_flash/src/nvs_pagemanager.hpp
+include idf/components/nvs_flash/src/nvs_partition.hpp
+include idf/components/nvs_flash/src/nvs_partition_lookup.hpp
+include idf/components/nvs_flash/src/nvs_partition_manager.hpp
+include idf/components/nvs_flash/src/nvs_platform.hpp
+include idf/components/nvs_flash/src/nvs_storage.hpp
+include idf/components/nvs_flash/src/nvs_types.hpp
+include idf/components/nvs_flash/src/partition.hpp
+include idf/components/nvs_sec_provider/include/nvs_sec_provider.h
+include idf/components/nvs_sec_provider/include/private/nvs_sec_provider_private.h
+include idf/components/pthread/include/esp_pthread.h
+include idf/components/pthread/pthread_internal.h
+include idf/components/soc/esp32s3/include/soc/adc_channel.h
+include idf/components/soc/esp32s3/include/soc/bb_reg.h
+include idf/components/soc/esp32s3/include/soc/clk_tree_defs.h
+include idf/components/soc/esp32s3/include/soc/clkout_channel.h
+include idf/components/soc/esp32s3/include/soc/dport_access.h
+include idf/components/soc/esp32s3/include/soc/dport_reg.h
+include idf/components/soc/esp32s3/include/soc/efuse_defs.h
+include idf/components/soc/esp32s3/include/soc/ext_mem_defs.h
+include idf/components/soc/esp32s3/include/soc/fe_reg.h
+include idf/components/soc/esp32s3/include/soc/gdma_channel.h
+include idf/components/soc/esp32s3/include/soc/gpio_num.h
+include idf/components/soc/esp32s3/include/soc/gpio_pins.h
+include idf/components/soc/esp32s3/include/soc/gpio_sig_map.h
+include idf/components/soc/esp32s3/include/soc/hwcrypto_reg.h
+include idf/components/soc/esp32s3/include/soc/interrupt_reg.h
+include idf/components/soc/esp32s3/include/soc/interrupts.h
+include idf/components/soc/esp32s3/include/soc/memprot_defs.h
+include idf/components/soc/esp32s3/include/soc/mmu.h
+include idf/components/soc/esp32s3/include/soc/nrx_reg.h
+include idf/components/soc/esp32s3/include/soc/periph_defs.h
+include idf/components/soc/esp32s3/include/soc/regi2c_bbpll.h
+include idf/components/soc/esp32s3/include/soc/regi2c_brownout.h
+include idf/components/soc/esp32s3/include/soc/regi2c_defs.h
+include idf/components/soc/esp32s3/include/soc/regi2c_dig_reg.h
+include idf/components/soc/esp32s3/include/soc/regi2c_lp_bias.h
+include idf/components/soc/esp32s3/include/soc/regi2c_saradc.h
+include idf/components/soc/esp32s3/include/soc/regi2c_ulp.h
+include idf/components/soc/esp32s3/include/soc/reset_reasons.h
+include idf/components/soc/esp32s3/include/soc/rtc_io_channel.h
+include idf/components/soc/esp32s3/include/soc/soc.h
+include idf/components/soc/esp32s3/include/soc/soc_caps.h
+include idf/components/soc/esp32s3/include/soc/spi_pins.h
+include idf/components/soc/esp32s3/include/soc/system_intr.h
+include idf/components/soc/esp32s3/include/soc/tracemem_config.h
+include idf/components/soc/esp32s3/include/soc/uart_channel.h
+include idf/components/soc/esp32s3/include/soc/uart_pins.h
+include idf/components/soc/esp32s3/include/soc/wdev_reg.h
+include idf/components/soc/esp32s3/register/soc/apb_saradc_reg.h
+include idf/components/soc/esp32s3/register/soc/apb_saradc_struct.h
+include idf/components/soc/esp32s3/register/soc/assist_debug_reg.h
+include idf/components/soc/esp32s3/register/soc/efuse_reg.h
+include idf/components/soc/esp32s3/register/soc/efuse_struct.h
+include idf/components/soc/esp32s3/register/soc/extmem_reg.h
+include idf/components/soc/esp32s3/register/soc/gdma_reg.h
+include idf/components/soc/esp32s3/register/soc/gdma_struct.h
+include idf/components/soc/esp32s3/register/soc/gpio_reg.h
+include idf/components/soc/esp32s3/register/soc/gpio_struct.h
+include idf/components/soc/esp32s3/register/soc/i2s_reg.h
+include idf/components/soc/esp32s3/register/soc/interrupt_core0_reg.h
+include idf/components/soc/esp32s3/register/soc/interrupt_core1_reg.h
+include idf/components/soc/esp32s3/register/soc/io_mux_reg.h
+include idf/components/soc/esp32s3/register/soc/lcd_cam_struct.h
+include idf/components/soc/esp32s3/register/soc/reg_base.h
+include idf/components/soc/esp32s3/register/soc/rtc_cntl_reg.h
+include idf/components/soc/esp32s3/register/soc/rtc_cntl_struct.h
+include idf/components/soc/esp32s3/register/soc/rtc_io_reg.h
+include idf/components/soc/esp32s3/register/soc/rtc_io_struct.h
+include idf/components/soc/esp32s3/register/soc/sens_reg.h
+include idf/components/soc/esp32s3/register/soc/sens_struct.h
+include idf/components/soc/esp32s3/register/soc/sensitive_reg.h
+include idf/components/soc/esp32s3/register/soc/spi_mem_reg.h
+include idf/components/soc/esp32s3/register/soc/spi_mem_struct.h
+include idf/components/soc/esp32s3/register/soc/spi_reg.h
+include idf/components/soc/esp32s3/register/soc/spi_struct.h
+include idf/components/soc/esp32s3/register/soc/syscon_reg.h
+include idf/components/soc/esp32s3/register/soc/syscon_struct.h
+include idf/components/soc/esp32s3/register/soc/system_reg.h
+include idf/components/soc/esp32s3/register/soc/system_struct.h
+include idf/components/soc/esp32s3/register/soc/systimer_struct.h
+include idf/components/soc/esp32s3/register/soc/timer_group_reg.h
+include idf/components/soc/esp32s3/register/soc/timer_group_struct.h
+include idf/components/soc/esp32s3/register/soc/uart_reg.h
+include idf/components/soc/esp32s3/register/soc/uart_struct.h
+include idf/components/soc/esp32s3/register/soc/usb_serial_jtag_reg.h
+include idf/components/soc/esp32s3/register/soc/usb_serial_jtag_struct.h
+include idf/components/soc/include/soc/adc_periph.h
+include idf/components/soc/include/soc/chip_revision.h
+include idf/components/soc/include/soc/efuse_periph.h
+include idf/components/soc/include/soc/gdma_periph.h
+include idf/components/soc/include/soc/gpio_periph.h
+include idf/components/soc/include/soc/hwcrypto_periph.h
+include idf/components/soc/include/soc/lldesc.h
+include idf/components/soc/include/soc/mpi_periph.h
+include idf/components/soc/include/soc/power_supply_periph.h
+include idf/components/soc/include/soc/regdma.h
+include idf/components/soc/include/soc/rtc_cntl_periph.h
+include idf/components/soc/include/soc/rtc_io_periph.h
+include idf/components/soc/include/soc/rtc_periph.h
+include idf/components/soc/include/soc/spi_periph.h
+include idf/components/soc/include/soc/temperature_sensor_periph.h
+include idf/components/soc/include/soc/timer_periph.h
+include idf/components/soc/include/soc/touch_sensor_periph.h
+include idf/components/soc/include/soc/uart_periph.h
+include idf/components/soc/include/soc/wdt_periph.h
+include idf/components/spi_flash/esp32s3/opi_flash_cmd_format_mxic.h
+include idf/components/spi_flash/esp32s3/opi_flash_private.h
+include idf/components/spi_flash/include/esp_flash.h
+include idf/components/spi_flash/include/esp_flash_internal.h
+include idf/components/spi_flash/include/esp_flash_spi_init.h
+include idf/components/spi_flash/include/esp_private/cache_utils.h
+include idf/components/spi_flash/include/esp_private/spi_flash_freq_limit_cbs.h
+include idf/components/spi_flash/include/esp_private/spi_flash_os.h
+include idf/components/spi_flash/include/esp_spi_flash_counters.h
+include idf/components/spi_flash/include/memspi_host_driver.h
+include idf/components/spi_flash/include/spi_flash/spi_flash_defs.h
+include idf/components/spi_flash/include/spi_flash_chip_boya.h
+include idf/components/spi_flash/include/spi_flash_chip_driver.h
+include idf/components/spi_flash/include/spi_flash_chip_gd.h
+include idf/components/spi_flash/include/spi_flash_chip_generic.h
+include idf/components/spi_flash/include/spi_flash_chip_issi.h
+include idf/components/spi_flash/include/spi_flash_chip_mxic.h
+include idf/components/spi_flash/include/spi_flash_chip_th.h
+include idf/components/spi_flash/include/spi_flash_chip_winbond.h
+include idf/components/spi_flash/include/spi_flash_mmap.h
+include idf/components/spi_flash/include/spi_flash_override.h
+include idf/components/spiffs/include/esp_spiffs.h
+include idf/components/spiffs/include/spiffs_config.h
+include idf/components/spiffs/spiffs/src/spiffs.h
+include idf/components/spiffs/spiffs/src/spiffs_nucleus.h
+include idf/components/spiffs/spiffs_api.h
+include idf/components/tcp_transport/include/esp_transport.h
+include idf/components/tcp_transport/include/esp_transport_ssl.h
+include idf/components/tcp_transport/include/esp_transport_tcp.h
+include idf/components/tcp_transport/private_include/esp_transport_internal.h
+include idf/components/vfs/include/esp_private/nullfs.h
+include idf/components/vfs/include/esp_vfs.h
+include idf/components/vfs/include/esp_vfs_common.h
+include idf/components/vfs/include/esp_vfs_dev.h
+include idf/components/vfs/include/esp_vfs_null.h
+include idf/components/vfs/include/esp_vfs_ops.h
+include idf/components/vfs/include/esp_vfs_usb_serial_jtag.h
+include idf/components/vfs/private_include/esp_vfs_private.h
+include idf/components/wpa_supplicant/esp_supplicant/include/esp_dpp.h
+include idf/components/wpa_supplicant/esp_supplicant/include/esp_eap_client.h
+include idf/components/wpa_supplicant/esp_supplicant/include/esp_rrm.h
+include idf/components/wpa_supplicant/esp_supplicant/include/esp_wnm.h
+include idf/components/wpa_supplicant/esp_supplicant/include/esp_wpa.h
+include idf/components/wpa_supplicant/esp_supplicant/include/esp_wps.h
+include idf/components/wpa_supplicant/esp_supplicant/src/crypto/fastpbkdf2.h
+include idf/components/wpa_supplicant/esp_supplicant/src/crypto/fastpsk.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_common_i.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_dpp_i.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_eap_client_i.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_hostap.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_owe_i.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_scan_i.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_wifi_driver.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_wpa3_i.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_wpa_err.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_wpas_glue.h
+include idf/components/wpa_supplicant/esp_supplicant/src/esp_wps_i.h
+include idf/components/wpa_supplicant/include/utils/wpa_debug.h
+include idf/components/wpa_supplicant/include/utils/wpabuf.h
+include idf/components/wpa_supplicant/port/include/os.h
+include idf/components/wpa_supplicant/port/include/supplicant_opt.h
+include idf/components/wpa_supplicant/src/ap/ap_config.h
+include idf/components/wpa_supplicant/src/ap/comeback_token.h
+include idf/components/wpa_supplicant/src/ap/hostapd.h
+include idf/components/wpa_supplicant/src/ap/ieee802_11.h
+include idf/components/wpa_supplicant/src/ap/ieee802_1x.h
+include idf/components/wpa_supplicant/src/ap/pmksa_cache_auth.h
+include idf/components/wpa_supplicant/src/ap/sta_info.h
+include idf/components/wpa_supplicant/src/ap/wpa_auth.h
+include idf/components/wpa_supplicant/src/ap/wpa_auth_i.h
+include idf/components/wpa_supplicant/src/ap/wpa_auth_ie.h
+include idf/components/wpa_supplicant/src/common/bss.h
+include idf/components/wpa_supplicant/src/common/defs.h
+include idf/components/wpa_supplicant/src/common/dpp.h
+include idf/components/wpa_supplicant/src/common/eapol_common.h
+include idf/components/wpa_supplicant/src/common/ieee802_11_common.h
+include idf/components/wpa_supplicant/src/common/ieee802_11_defs.h
+include idf/components/wpa_supplicant/src/common/rrm.h
+include idf/components/wpa_supplicant/src/common/sae.h
+include idf/components/wpa_supplicant/src/common/wnm_sta.h
+include idf/components/wpa_supplicant/src/common/wpa_common.h
+include idf/components/wpa_supplicant/src/common/wpa_ctrl.h
+include idf/components/wpa_supplicant/src/common/wpa_supplicant_i.h
+include idf/components/wpa_supplicant/src/crypto/aes.h
+include idf/components/wpa_supplicant/src/crypto/aes_wrap.h
+include idf/components/wpa_supplicant/src/crypto/ccmp.h
+include idf/components/wpa_supplicant/src/crypto/crypto.h
+include idf/components/wpa_supplicant/src/crypto/dh_group5.h
+include idf/components/wpa_supplicant/src/crypto/md5.h
+include idf/components/wpa_supplicant/src/crypto/random.h
+include idf/components/wpa_supplicant/src/crypto/sha1.h
+include idf/components/wpa_supplicant/src/crypto/sha256.h
+include idf/components/wpa_supplicant/src/crypto/sha384.h
+include idf/components/wpa_supplicant/src/crypto/tls.h
+include idf/components/wpa_supplicant/src/drivers/driver.h
+include idf/components/wpa_supplicant/src/eap_common/eap_wsc_common.h
+include idf/components/wpa_supplicant/src/eap_peer/eap.h
+include idf/components/wpa_supplicant/src/eap_peer/eap_common.h
+include idf/components/wpa_supplicant/src/eap_peer/eap_config.h
+include idf/components/wpa_supplicant/src/eap_peer/eap_defs.h
+include idf/components/wpa_supplicant/src/eap_peer/eap_i.h
+include idf/components/wpa_supplicant/src/eap_peer/eap_methods.h
+include idf/components/wpa_supplicant/src/eap_peer/eap_tls.h
+include idf/components/wpa_supplicant/src/eap_server/eap.h
+include idf/components/wpa_supplicant/src/eap_server/eap_methods.h
+include idf/components/wpa_supplicant/src/eapol_auth/eapol_auth_sm.h
+include idf/components/wpa_supplicant/src/rsn_supp/pmksa_cache.h
+include idf/components/wpa_supplicant/src/rsn_supp/wpa.h
+include idf/components/wpa_supplicant/src/rsn_supp/wpa_i.h
+include idf/components/wpa_supplicant/src/rsn_supp/wpa_ie.h
+include idf/components/wpa_supplicant/src/utils/common.h
+include idf/components/wpa_supplicant/src/utils/eloop.h
+include idf/components/wpa_supplicant/src/utils/ext_password.h
+include idf/components/wpa_supplicant/src/utils/includes.h
+include idf/components/wpa_supplicant/src/utils/list.h
+include idf/components/wpa_supplicant/src/utils/state_machine.h
+include idf/components/wpa_supplicant/src/wps/wps.h
+include idf/components/wpa_supplicant/src/wps/wps_attr_parse.h
+include idf/components/wpa_supplicant/src/wps/wps_defs.h
+include idf/components/wpa_supplicant/src/wps/wps_dev_attr.h
+include idf/components/wpa_supplicant/src/wps/wps_i.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/core-isa.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/core-matmap.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/core.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/extreg.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/specreg.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/system.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/tie-asm.h
+include idf/components/xtensa/esp32s3/include/xtensa/config/tie.h
+include idf/components/xtensa/include/esp_cpu_utils.h
+include idf/components/xtensa/include/esp_private/panic_reason.h
+include idf/components/xtensa/include/xt_asm_utils.h
+include idf/components/xtensa/include/xt_instr_macros.h
+include idf/components/xtensa/include/xt_utils.h
+include idf/components/xtensa/include/xtensa/coreasm.h
+include idf/components/xtensa/include/xtensa/corebits.h
+include idf/components/xtensa/include/xtensa/hal.h
+include idf/components/xtensa/include/xtensa/semihosting.h
+include idf/components/xtensa/include/xtensa/xtensa-versions.h
+include idf/components/xtensa/include/xtensa/xtruntime-core-state.h
+include idf/components/xtensa/include/xtensa/xtruntime-frames.h
+include idf/components/xtensa/include/xtensa/xtruntime.h
+include idf/components/xtensa/include/xtensa_api.h
+include idf/components/xtensa/include/xtensa_config.h
+include idf/components/xtensa/include/xtensa_context.h
+include project/core/include/mirror/canvas.h
+include project/core/include/mirror/color.h
+include project/core/include/mirror/font.h
+include project/core/include/mirror/json.h
+include project/core/include/mirror/layout.h
+include project/core/include/mirror/mirror.h
+include project/core/include/mirror/model.h
+include project/core/include/mirror/render.h
+include project/firmware/main/config.h
+include project/firmware/main/display_store.h
+include project/firmware/main/frame_snapshot.h
+include project/firmware/main/games/game_runner.h
+include project/firmware/main/layout_store.h
+include project/firmware/main/model_store.h
+include project/firmware/main/net/api_server.h
+include project/firmware/main/net/ble.h
+include project/firmware/main/net/flash_write.h
+include project/firmware/main/net/http_get.h
+include project/firmware/main/net/ota.h
+include project/firmware/main/net/owner_bonds.h
+include project/firmware/main/net/owner_identity.h
+include project/firmware/main/net/owner_panel.h
+include project/firmware/main/net/owner_policy.h
+include project/firmware/main/net/provision.h
+include project/firmware/main/net/sntp_time.h
+include project/firmware/main/net/wifi.h
+include project/firmware/main/netlog.h
+include project/firmware/main/panel.h
+include project/firmware/main/providers/air.h
+include project/firmware/main/providers/openmeteo.h
+include project/firmware/main/providers/provider.h
+include project/firmware/main/providers/traffic.h
+include project/firmware/managed_components/esphome__esp-hub75/include/hub75.h
+include project/firmware/managed_components/esphome__esp-hub75/include/hub75_config.h
+include project/firmware/managed_components/esphome__esp-hub75/include/hub75_internal.h
+include project/firmware/managed_components/esphome__esp-hub75/include/hub75_types.h
+include project/firmware/managed_components/esphome__esp-hub75/src/color/color_convert.h
+include project/firmware/managed_components/esphome__esp-hub75/src/color/color_lut.h
+include project/firmware/managed_components/esphome__esp-hub75/src/drivers/driver_init.h
+include project/firmware/managed_components/esphome__esp-hub75/src/panels/panel_layout.h
+include project/firmware/managed_components/esphome__esp-hub75/src/panels/rotation.h
+include project/firmware/managed_components/esphome__esp-hub75/src/panels/scan_patterns.h
+include project/firmware/managed_components/esphome__esp-hub75/src/platforms/gdma/gdma_dma.h
+include project/firmware/managed_components/esphome__esp-hub75/src/platforms/platform_detect.h
+include project/firmware/managed_components/esphome__esp-hub75/src/platforms/platform_dma.h
+include project/firmware/managed_components/esphome__esp-hub75/src/util/drawing_profiler.h
+include project/firmware/managed_components/espressif__mdns/include/mdns.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_browser.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_debug.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_mem_caps.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_netif.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_networking.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_pcb.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_private.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_querier.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_receive.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_responder.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_send.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_service.h
+include project/firmware/managed_components/espressif__mdns/private_include/mdns_utils.h
+include project/gamekit/fw/game_registry.h
+include project/gamekit/include/mirror/game.h
+include project/gamekit/include/mirror/gamenet.h
+include project/gamekit/include/mirror/gamerun.h
+include project/gamekit/include/mirror/seats.h
+include toolchain/lib/gcc/xtensa-esp-elf/14.2.0/include/limits.h
+include toolchain/lib/gcc/xtensa-esp-elf/14.2.0/include/stdarg.h
+include toolchain/lib/gcc/xtensa-esp-elf/14.2.0/include/stdatomic.h
+include toolchain/lib/gcc/xtensa-esp-elf/14.2.0/include/stdbool.h
+include toolchain/lib/gcc/xtensa-esp-elf/14.2.0/include/stddef.h
+include toolchain/lib/gcc/xtensa-esp-elf/14.2.0/include/stdint.h
+include toolchain/lib/gcc/xtensa-esp-elf/14.2.0/include/syslimits.h
+include toolchain/xtensa-esp-elf/include/_ansi.h
+include toolchain/xtensa-esp-elf/include/_newlib_version.h
+include toolchain/xtensa-esp-elf/include/alloca.h
+include toolchain/xtensa-esp-elf/include/assert.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/algorithm
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/array
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/backward/auto_ptr.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/backward/binders.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bit
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/algorithmfwd.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/align.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/alloc_traits.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/allocated_ptr.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/allocator.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/atomic_base.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/atomic_lockfree_defines.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/atomic_wait.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/basic_ios.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/basic_ios.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/basic_string.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/basic_string.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/char_traits.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/charconv.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/codecvt.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/concept_check.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/cpp_type_traits.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/cxxabi_forced.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/cxxabi_init_exception.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/enable_special_members.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/erase_if.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/exception.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/exception_defines.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/exception_ptr.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/functexcept.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/functional_hash.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/hash_bytes.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/hashtable.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/hashtable_policy.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/invoke.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ios_base.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/iterator_concepts.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/list.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/locale_classes.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/locale_classes.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/locale_conv.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/locale_facets.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/locale_facets.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/locale_facets_nonio.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/locale_facets_nonio.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/localefwd.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/max_size_type.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/memory_resource.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/memoryfwd.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/mofunc_impl.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/move.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/move_only_function.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/nested_exception.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/new_allocator.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/node_handle.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ostream.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ostream_insert.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/out_ptr.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/parse_numbers.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/postypes.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/predefined_ops.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ptr_traits.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/range_access.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ranges_algo.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ranges_algobase.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ranges_base.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ranges_cmp.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ranges_uninitialized.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/ranges_util.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/refwrap.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/requires_hosted.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/shared_ptr.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/shared_ptr_atomic.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/shared_ptr_base.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/std_abs.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/std_function.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/std_mutex.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_algo.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_algobase.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_bvector.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_construct.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_function.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_heap.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_iterator.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_iterator_base_funcs.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_iterator_base_types.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_list.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_pair.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_raw_storage_iter.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_relops.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_tempbuf.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_uninitialized.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stl_vector.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/streambuf.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/streambuf_iterator.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/string_view.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/stringfwd.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/unicode-data.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/unicode.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/uniform_int_dist.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/unique_ptr.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/unordered_map.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/uses_allocator.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/uses_allocator_args.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/utility.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/vector.tcc
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/bits/version.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cassert
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cctype
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cerrno
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/charconv
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/clocale
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/compare
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/concepts
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cstddef
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cstdint
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cstdio
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cstdlib
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cstring
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ctime
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cwchar
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cwctype
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/cxxabi.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/debug/assertions.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/debug/debug.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/exception
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ext/aligned_buffer.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ext/alloc_traits.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ext/atomicity.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ext/concurrence.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ext/numeric_traits.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ext/string_conversions.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ext/type_traits.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/format
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/functional
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/initializer_list
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ios
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/iosfwd
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/limits
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/list
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/locale
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/memory
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/new
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/numbers
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/optional
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/ostream
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/pstl/execution_defs.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/pstl/glue_algorithm_defs.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/pstl/glue_memory_defs.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/pstl/pstl_config.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/span
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/stdexcept
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/stdlib.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/streambuf
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/string
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/string_view
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/system_error
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/tuple
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/type_traits
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/typeinfo
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/unordered_map
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/utility
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/variant
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/vector
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/atomic_word.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/c++allocator.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/c++config.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/c++locale.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/cpu_defines.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/ctype_base.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/ctype_inline.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/cxxabi_tweaks.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/error_constants.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/gthr-default.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/gthr.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/messages_members.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/os_defines.h
+include toolchain/xtensa-esp-elf/include/c++/14.2.0/xtensa-esp-elf/esp32s3/no-rtti/bits/time_members.h
+include toolchain/xtensa-esp-elf/include/ctype.h
+include toolchain/xtensa-esp-elf/include/dirent.h
+include toolchain/xtensa-esp-elf/include/errno.h
+include toolchain/xtensa-esp-elf/include/fcntl.h
+include toolchain/xtensa-esp-elf/include/inttypes.h
+include toolchain/xtensa-esp-elf/include/limits.h
+include toolchain/xtensa-esp-elf/include/locale.h
+include toolchain/xtensa-esp-elf/include/machine/_default_types.h
+include toolchain/xtensa-esp-elf/include/machine/_endian.h
+include toolchain/xtensa-esp-elf/include/machine/_time.h
+include toolchain/xtensa-esp-elf/include/machine/_types.h
+include toolchain/xtensa-esp-elf/include/machine/endian.h
+include toolchain/xtensa-esp-elf/include/machine/ieeefp.h
+include toolchain/xtensa-esp-elf/include/machine/malloc.h
+include toolchain/xtensa-esp-elf/include/machine/param.h
+include toolchain/xtensa-esp-elf/include/machine/stdlib.h
+include toolchain/xtensa-esp-elf/include/machine/time.h
+include toolchain/xtensa-esp-elf/include/machine/types.h
+include toolchain/xtensa-esp-elf/include/malloc.h
+include toolchain/xtensa-esp-elf/include/math.h
+include toolchain/xtensa-esp-elf/include/newlib.h
+include toolchain/xtensa-esp-elf/include/pthread.h
+include toolchain/xtensa-esp-elf/include/reent.h
+include toolchain/xtensa-esp-elf/include/sched.h
+include toolchain/xtensa-esp-elf/include/signal.h
+include toolchain/xtensa-esp-elf/include/stdint.h
+include toolchain/xtensa-esp-elf/include/stdio.h
+include toolchain/xtensa-esp-elf/include/stdlib.h
+include toolchain/xtensa-esp-elf/include/string.h
+include toolchain/xtensa-esp-elf/include/strings.h
+include toolchain/xtensa-esp-elf/include/sys/_default_fcntl.h
+include toolchain/xtensa-esp-elf/include/sys/_intsup.h
+include toolchain/xtensa-esp-elf/include/sys/_locale.h
+include toolchain/xtensa-esp-elf/include/sys/_pthreadtypes.h
+include toolchain/xtensa-esp-elf/include/sys/_sigset.h
+include toolchain/xtensa-esp-elf/include/sys/_stdint.h
+include toolchain/xtensa-esp-elf/include/sys/_timespec.h
+include toolchain/xtensa-esp-elf/include/sys/_timeval.h
+include toolchain/xtensa-esp-elf/include/sys/_types.h
+include toolchain/xtensa-esp-elf/include/sys/cdefs.h
+include toolchain/xtensa-esp-elf/include/sys/config.h
+include toolchain/xtensa-esp-elf/include/sys/dirent.h
+include toolchain/xtensa-esp-elf/include/sys/errno.h
+include toolchain/xtensa-esp-elf/include/sys/fcntl.h
+include toolchain/xtensa-esp-elf/include/sys/features.h
+include toolchain/xtensa-esp-elf/include/sys/lock.h
+include toolchain/xtensa-esp-elf/include/sys/param.h
+include toolchain/xtensa-esp-elf/include/sys/queue.h
+include toolchain/xtensa-esp-elf/include/sys/reent.h
+include toolchain/xtensa-esp-elf/include/sys/sched.h
+include toolchain/xtensa-esp-elf/include/sys/select.h
+include toolchain/xtensa-esp-elf/include/sys/signal.h
+include toolchain/xtensa-esp-elf/include/sys/stat.h
+include toolchain/xtensa-esp-elf/include/sys/stdio.h
+include toolchain/xtensa-esp-elf/include/sys/string.h
+include toolchain/xtensa-esp-elf/include/sys/syslimits.h
+include toolchain/xtensa-esp-elf/include/sys/time.h
+include toolchain/xtensa-esp-elf/include/sys/times.h
+include toolchain/xtensa-esp-elf/include/sys/timespec.h
+include toolchain/xtensa-esp-elf/include/sys/types.h
+include toolchain/xtensa-esp-elf/include/sys/unistd.h
+include toolchain/xtensa-esp-elf/include/time.h
+include toolchain/xtensa-esp-elf/include/unistd.h
+include toolchain/xtensa-esp-elf/include/utime.h
+include toolchain/xtensa-esp-elf/include/wchar.h
+include toolchain/xtensa-esp-elf/include/wctype.h
+placed build/esp-idf/app_update/libapp_update.a(esp_ota_ops.c.obj) <- idf/components/app_update/esp_ota_ops.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_common_loader.c.obj) <- idf/components/bootloader_support/src/bootloader_common_loader.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_flash.c.obj) <- idf/components/bootloader_support/bootloader_flash/src/bootloader_flash.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_flash_config_esp32s3.c.obj) <- idf/components/bootloader_support/bootloader_flash/src/bootloader_flash_config_esp32s3.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_mem.c.obj) <- idf/components/bootloader_support/src/bootloader_mem.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_random_esp32s3.c.obj) <- idf/components/bootloader_support/src/bootloader_random_esp32s3.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_sha.c.obj) <- idf/components/bootloader_support/src/bootloader_sha.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(bootloader_utility.c.obj) <- idf/components/bootloader_support/src/bootloader_utility.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(esp_image_format.c.obj) <- idf/components/bootloader_support/src/esp_image_format.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(flash_encrypt.c.obj) <- idf/components/bootloader_support/src/flash_encrypt.c
+placed build/esp-idf/bootloader_support/libbootloader_support.a(flash_partitions.c.obj) <- idf/components/bootloader_support/src/flash_partitions.c
+placed build/esp-idf/bt/libbt.a(addr.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/util/src/addr.c
+placed build/esp-idf/bt/libbt.a(ble_att.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_att.c
+placed build/esp-idf/bt/libbt.a(ble_att_clt.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_att_clt.c
+placed build/esp-idf/bt/libbt.a(ble_att_cmd.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_att_cmd.c
+placed build/esp-idf/bt/libbt.a(ble_att_svr.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_att_svr.c
+placed build/esp-idf/bt/libbt.a(ble_gap.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_gap.c
+placed build/esp-idf/bt/libbt.a(ble_gattc.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_gattc.c
+placed build/esp-idf/bt/libbt.a(ble_gatts.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_gatts.c
+placed build/esp-idf/bt/libbt.a(ble_hs.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs.c
+placed build/esp-idf/bt/libbt.a(ble_hs_adv.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_adv.c
+placed build/esp-idf/bt/libbt.a(ble_hs_atomic.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_atomic.c
+placed build/esp-idf/bt/libbt.a(ble_hs_cfg.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_cfg.c
+placed build/esp-idf/bt/libbt.a(ble_hs_conn.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_conn.c
+placed build/esp-idf/bt/libbt.a(ble_hs_flow.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_flow.c
+placed build/esp-idf/bt/libbt.a(ble_hs_hci.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_hci.c
+placed build/esp-idf/bt/libbt.a(ble_hs_hci_cmd.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_hci_cmd.c
+placed build/esp-idf/bt/libbt.a(ble_hs_hci_evt.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_hci_evt.c
+placed build/esp-idf/bt/libbt.a(ble_hs_hci_util.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_hci_util.c
+placed build/esp-idf/bt/libbt.a(ble_hs_id.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_id.c
+placed build/esp-idf/bt/libbt.a(ble_hs_log.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_log.c
+placed build/esp-idf/bt/libbt.a(ble_hs_mbuf.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_mbuf.c
+placed build/esp-idf/bt/libbt.a(ble_hs_misc.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_misc.c
+placed build/esp-idf/bt/libbt.a(ble_hs_mqueue.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_mqueue.c
+placed build/esp-idf/bt/libbt.a(ble_hs_pvcy.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_pvcy.c
+placed build/esp-idf/bt/libbt.a(ble_hs_startup.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_startup.c
+placed build/esp-idf/bt/libbt.a(ble_hs_stop.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_hs_stop.c
+placed build/esp-idf/bt/libbt.a(ble_l2cap.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_l2cap.c
+placed build/esp-idf/bt/libbt.a(ble_l2cap_sig.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_l2cap_sig.c
+placed build/esp-idf/bt/libbt.a(ble_l2cap_sig_cmd.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_l2cap_sig_cmd.c
+placed build/esp-idf/bt/libbt.a(ble_sm.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_sm.c
+placed build/esp-idf/bt/libbt.a(ble_sm_alg.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_sm_alg.c
+placed build/esp-idf/bt/libbt.a(ble_sm_cmd.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_sm_cmd.c
+placed build/esp-idf/bt/libbt.a(ble_sm_sc.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_sm_sc.c
+placed build/esp-idf/bt/libbt.a(ble_store.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_store.c
+placed build/esp-idf/bt/libbt.a(ble_store_config.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/store/config/src/ble_store_config.c
+placed build/esp-idf/bt/libbt.a(ble_store_nvs.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/store/config/src/ble_store_nvs.c
+placed build/esp-idf/bt/libbt.a(ble_store_util.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_store_util.c
+placed build/esp-idf/bt/libbt.a(ble_svc_gap.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/services/gap/src/ble_svc_gap.c
+placed build/esp-idf/bt/libbt.a(ble_svc_gatt.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/services/gatt/src/ble_svc_gatt.c
+placed build/esp-idf/bt/libbt.a(ble_uuid.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/host/src/ble_uuid.c
+placed build/esp-idf/bt/libbt.a(bt.c.obj) <- idf/components/bt/controller/esp32c3/bt.c
+placed build/esp-idf/bt/libbt.a(bt_osi_mem.c.obj) <- idf/components/bt/porting/mem/bt_osi_mem.c
+placed build/esp-idf/bt/libbt.a(endian.c.obj) <- idf/components/bt/host/nimble/nimble/porting/nimble/src/endian.c
+placed build/esp-idf/bt/libbt.a(esp_nimble_hci.c.obj) <- idf/components/bt/host/nimble/esp-hci/src/esp_nimble_hci.c
+placed build/esp-idf/bt/libbt.a(hci_esp_ipc_legacy.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/transport/esp_ipc_legacy/src/hci_esp_ipc_legacy.c
+placed build/esp-idf/bt/libbt.a(mem.c.obj) <- idf/components/bt/host/nimble/nimble/porting/nimble/src/mem.c
+placed build/esp-idf/bt/libbt.a(nimble_port.c.obj) <- idf/components/bt/host/nimble/nimble/porting/nimble/src/nimble_port.c
+placed build/esp-idf/bt/libbt.a(nimble_port_freertos.c.obj) <- idf/components/bt/host/nimble/nimble/porting/npl/freertos/src/nimble_port_freertos.c
+placed build/esp-idf/bt/libbt.a(npl_os_freertos.c.obj) <- idf/components/bt/host/nimble/nimble/porting/npl/freertos/src/npl_os_freertos.c
+placed build/esp-idf/bt/libbt.a(os_mbuf.c.obj) <- idf/components/bt/host/nimble/nimble/porting/nimble/src/os_mbuf.c
+placed build/esp-idf/bt/libbt.a(os_mempool.c.obj) <- idf/components/bt/host/nimble/nimble/porting/nimble/src/os_mempool.c
+placed build/esp-idf/bt/libbt.a(os_msys_init.c.obj) <- idf/components/bt/host/nimble/nimble/porting/nimble/src/os_msys_init.c
+placed build/esp-idf/bt/libbt.a(transport.c.obj) <- idf/components/bt/host/nimble/nimble/nimble/transport/src/transport.c
+placed build/esp-idf/cxx/libcxx.a(cxx_exception_stubs.cpp.obj) <- idf/components/cxx/cxx_exception_stubs.cpp
+placed build/esp-idf/cxx/libcxx.a(cxx_guards.cpp.obj) <- idf/components/cxx/cxx_guards.cpp
+placed build/esp-idf/cxx/libcxx.a(cxx_init.cpp.obj) <- idf/components/cxx/cxx_init.cpp
+placed build/esp-idf/efuse/libefuse.a(esp_efuse_api.c.obj) <- idf/components/efuse/src/esp_efuse_api.c
+placed build/esp-idf/efuse/libefuse.a(esp_efuse_startup.c.obj) <- idf/components/efuse/src/esp_efuse_startup.c
+placed build/esp-idf/efuse/libefuse.a(esp_efuse_table.c.obj) <- idf/components/efuse/esp32s3/esp_efuse_table.c
+placed build/esp-idf/efuse/libefuse.a(esp_efuse_utility.c.obj) <- idf/components/efuse/esp32s3/esp_efuse_utility.c
+placed build/esp-idf/efuse/libefuse.a(esp_efuse_utility.c.obj) <- idf/components/efuse/src/esp_efuse_utility.c
+placed build/esp-idf/esp-tls/libesp-tls.a(esp_tls.c.obj) <- idf/components/esp-tls/esp_tls.c
+placed build/esp-idf/esp-tls/libesp-tls.a(esp_tls_crypto.c.obj) <- idf/components/esp-tls/esp-tls-crypto/esp_tls_crypto.c
+placed build/esp-idf/esp-tls/libesp-tls.a(esp_tls_error_capture.c.obj) <- idf/components/esp-tls/esp_tls_error_capture.c
+placed build/esp-idf/esp-tls/libesp-tls.a(esp_tls_mbedtls.c.obj) <- idf/components/esp-tls/esp_tls_mbedtls.c
+placed build/esp-idf/esp-tls/libesp-tls.a(esp_tls_platform_port.c.obj) <- idf/components/esp-tls/esp_tls_platform_port.c
+placed build/esp-idf/esp_app_format/libesp_app_format.a(esp_app_desc.c.obj) <- idf/components/esp_app_format/esp_app_desc.c
+placed build/esp-idf/esp_coex/libesp_coex.a(esp_coex_adapter.c.obj) <- idf/components/esp_coex/esp32s3/esp_coex_adapter.c
+placed build/esp-idf/esp_coex/libesp_coex.a(lib_printf.c.obj) <- idf/components/esp_coex/src/lib_printf.c
+placed build/esp-idf/esp_common/libesp_common.a(esp_err_to_name.c.obj) <- idf/components/esp_common/src/esp_err_to_name.c
+placed build/esp-idf/esp_driver_gpio/libesp_driver_gpio.a(gpio.c.obj) <- idf/components/esp_driver_gpio/src/gpio.c
+placed build/esp-idf/esp_driver_gpio/libesp_driver_gpio.a(rtc_io.c.obj) <- idf/components/esp_driver_gpio/src/rtc_io.c
+placed build/esp-idf/esp_driver_uart/libesp_driver_uart.a(uart.c.obj) <- idf/components/esp_driver_uart/src/uart.c
+placed build/esp-idf/esp_driver_uart/libesp_driver_uart.a(uart_vfs.c.obj) <- idf/components/esp_driver_uart/src/uart_vfs.c
+placed build/esp-idf/esp_driver_usb_serial_jtag/libesp_driver_usb_serial_jtag.a(usb_serial_jtag.c.obj) <- idf/components/esp_driver_usb_serial_jtag/src/usb_serial_jtag.c
+placed build/esp-idf/esp_driver_usb_serial_jtag/libesp_driver_usb_serial_jtag.a(usb_serial_jtag_connection_monitor.c.obj) <- idf/components/esp_driver_usb_serial_jtag/src/usb_serial_jtag_connection_monitor.c
+placed build/esp-idf/esp_driver_usb_serial_jtag/libesp_driver_usb_serial_jtag.a(usb_serial_jtag_vfs.c.obj) <- idf/components/esp_driver_usb_serial_jtag/src/usb_serial_jtag_vfs.c
+placed build/esp-idf/esp_eth/libesp_eth.a(esp_eth.c.obj) <- idf/components/esp_eth/src/esp_eth.c
+placed build/esp-idf/esp_event/libesp_event.a(default_event_loop.c.obj) <- idf/components/esp_event/default_event_loop.c
+placed build/esp-idf/esp_event/libesp_event.a(esp_event.c.obj) <- idf/components/esp_event/esp_event.c
+placed build/esp-idf/esp_http_client/libesp_http_client.a(esp_http_client.c.obj) <- idf/components/esp_http_client/esp_http_client.c
+placed build/esp-idf/esp_http_client/libesp_http_client.a(http_auth.c.obj) <- idf/components/esp_http_client/lib/http_auth.c
+placed build/esp-idf/esp_http_client/libesp_http_client.a(http_header.c.obj) <- idf/components/esp_http_client/lib/http_header.c
+placed build/esp-idf/esp_http_client/libesp_http_client.a(http_utils.c.obj) <- idf/components/esp_http_client/lib/http_utils.c
+placed build/esp-idf/esp_http_server/libesp_http_server.a(ctrl_sock.c.obj) <- idf/components/esp_http_server/src/util/ctrl_sock.c
+placed build/esp-idf/esp_http_server/libesp_http_server.a(httpd_main.c.obj) <- idf/components/esp_http_server/src/httpd_main.c
+placed build/esp-idf/esp_http_server/libesp_http_server.a(httpd_parse.c.obj) <- idf/components/esp_http_server/src/httpd_parse.c
+placed build/esp-idf/esp_http_server/libesp_http_server.a(httpd_sess.c.obj) <- idf/components/esp_http_server/src/httpd_sess.c
+placed build/esp-idf/esp_http_server/libesp_http_server.a(httpd_txrx.c.obj) <- idf/components/esp_http_server/src/httpd_txrx.c
+placed build/esp-idf/esp_http_server/libesp_http_server.a(httpd_uri.c.obj) <- idf/components/esp_http_server/src/httpd_uri.c
+placed build/esp-idf/esp_https_server/libesp_https_server.a(https_server.c.obj) <- idf/components/esp_https_server/src/https_server.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(adc_share_hw_ctrl.c.obj) <- idf/components/esp_hw_support/adc_share_hw_ctrl.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(brownout.c.obj) <- idf/components/esp_hw_support/power_supply/brownout.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(chip_info.c.obj) <- idf/components/esp_hw_support/port/esp32s3/chip_info.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(cpu.c.obj) <- idf/components/esp_hw_support/cpu.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(cpu_region_protect.c.obj) <- idf/components/esp_hw_support/port/esp32s3/cpu_region_protect.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_clk.c.obj) <- idf/components/esp_hw_support/esp_clk.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_clk_tree.c.obj) <- idf/components/esp_hw_support/port/esp32s3/esp_clk_tree.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_clk_tree_common.c.obj) <- idf/components/esp_hw_support/port/esp_clk_tree_common.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_cpu_intr.c.obj) <- idf/components/esp_hw_support/port/esp32s3/esp_cpu_intr.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_gpio_reserve.c.obj) <- idf/components/esp_hw_support/esp_gpio_reserve.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_memory_utils.c.obj) <- idf/components/esp_hw_support/esp_memory_utils.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_memprot.c.obj) <- idf/components/esp_hw_support/port/esp32s3/esp_memprot.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(esp_memprot_conv.c.obj) <- idf/components/esp_hw_support/port/esp_memprot_conv.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(gdma.c.obj) <- idf/components/esp_hw_support/dma/gdma.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(hw_random.c.obj) <- idf/components/esp_hw_support/hw_random.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(intr_alloc.c.obj) <- idf/components/esp_hw_support/intr_alloc.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(io_mux.c.obj) <- idf/components/esp_hw_support/port/esp32s3/io_mux.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(mac_addr.c.obj) <- idf/components/esp_hw_support/mac_addr.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(mspi_timing_by_mspi_delay.c.obj) <- idf/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_by_mspi_delay.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(mspi_timing_config.c.obj) <- idf/components/esp_hw_support/mspi_timing_tuning/port/esp32s3/mspi_timing_config.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(mspi_timing_tuning.c.obj) <- idf/components/esp_hw_support/mspi_timing_tuning/mspi_timing_tuning.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(periph_ctrl.c.obj) <- idf/components/esp_hw_support/periph_ctrl.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(regi2c_ctrl.c.obj) <- idf/components/esp_hw_support/regi2c_ctrl.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(rtc_clk.c.obj) <- idf/components/esp_hw_support/port/esp32s3/rtc_clk.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(rtc_init.c.obj) <- idf/components/esp_hw_support/port/esp32s3/rtc_init.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(rtc_module.c.obj) <- idf/components/esp_hw_support/rtc_module.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(rtc_sleep.c.obj) <- idf/components/esp_hw_support/port/esp32s3/rtc_sleep.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(rtc_time.c.obj) <- idf/components/esp_hw_support/port/esp32s3/rtc_time.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(sar_periph_ctrl.c.obj) <- idf/components/esp_hw_support/port/esp32s3/sar_periph_ctrl.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(sar_periph_ctrl_common.c.obj) <- idf/components/esp_hw_support/sar_periph_ctrl_common.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(sleep_gpio.c.obj) <- idf/components/esp_hw_support/sleep_gpio.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(sleep_modes.c.obj) <- idf/components/esp_hw_support/sleep_modes.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(spi_bus_lock.c.obj) <- idf/components/esp_hw_support/spi_bus_lock.c
+placed build/esp-idf/esp_hw_support/libesp_hw_support.a(systimer.c.obj) <- idf/components/esp_hw_support/port/esp32s3/systimer.c
+placed build/esp-idf/esp_mm/libesp_mm.a(esp_cache_msync.c.obj) <- idf/components/esp_mm/esp_cache_msync.c
+placed build/esp-idf/esp_mm/libesp_mm.a(esp_cache_utils.c.obj) <- idf/components/esp_mm/esp_cache_utils.c
+placed build/esp-idf/esp_mm/libesp_mm.a(esp_mmu_map.c.obj) <- idf/components/esp_mm/esp_mmu_map.c
+placed build/esp-idf/esp_mm/libesp_mm.a(ext_mem_layout.c.obj) <- idf/components/esp_mm/port/esp32s3/ext_mem_layout.c
+placed build/esp-idf/esp_mm/libesp_mm.a(heap_align_hw.c.obj) <- idf/components/esp_mm/heap_align_hw.c
+placed build/esp-idf/esp_netif/libesp_netif.a(esp_netif_defaults.c.obj) <- idf/components/esp_netif/esp_netif_defaults.c
+placed build/esp-idf/esp_netif/libesp_netif.a(esp_netif_handlers.c.obj) <- idf/components/esp_netif/esp_netif_handlers.c
+placed build/esp-idf/esp_netif/libesp_netif.a(esp_netif_lwip.c.obj) <- idf/components/esp_netif/lwip/esp_netif_lwip.c
+placed build/esp-idf/esp_netif/libesp_netif.a(esp_netif_lwip_defaults.c.obj) <- idf/components/esp_netif/lwip/esp_netif_lwip_defaults.c
+placed build/esp-idf/esp_netif/libesp_netif.a(esp_netif_objects.c.obj) <- idf/components/esp_netif/esp_netif_objects.c
+placed build/esp-idf/esp_netif/libesp_netif.a(esp_netif_sntp.c.obj) <- idf/components/esp_netif/lwip/esp_netif_sntp.c
+placed build/esp-idf/esp_netif/libesp_netif.a(esp_pbuf_ref.c.obj) <- idf/components/esp_netif/lwip/netif/esp_pbuf_ref.c
+placed build/esp-idf/esp_netif/libesp_netif.a(wlanif.c.obj) <- idf/components/esp_netif/lwip/netif/wlanif.c
+placed build/esp-idf/esp_partition/libesp_partition.a(partition.c.obj) <- idf/components/esp_partition/partition.c
+placed build/esp-idf/esp_partition/libesp_partition.a(partition_target.c.obj) <- idf/components/esp_partition/partition_target.c
+placed build/esp-idf/esp_phy/libesp_phy.a(lib_printf.c.obj) <- idf/components/esp_phy/src/lib_printf.c
+placed build/esp-idf/esp_phy/libesp_phy.a(phy_common.c.obj) <- idf/components/esp_phy/src/phy_common.c
+placed build/esp-idf/esp_phy/libesp_phy.a(phy_init.c.obj) <- idf/components/esp_phy/src/phy_init.c
+placed build/esp-idf/esp_phy/libesp_phy.a(phy_init_data.c.obj) <- idf/components/esp_phy/esp32s3/phy_init_data.c
+placed build/esp-idf/esp_phy/libesp_phy.a(phy_override.c.obj) <- idf/components/esp_phy/src/phy_override.c
+placed build/esp-idf/esp_psram/libesp_psram.a(esp_psram.c.obj) <- idf/components/esp_psram/system_layer/esp_psram.c
+placed build/esp-idf/esp_psram/libesp_psram.a(esp_psram_impl_octal.c.obj) <- idf/components/esp_psram/esp32s3/esp_psram_impl_octal.c
+placed build/esp-idf/esp_ringbuf/libesp_ringbuf.a(ringbuf.c.obj) <- idf/components/esp_ringbuf/ringbuf.c
+placed build/esp-idf/esp_rom/libesp_rom.a(esp_rom_cache_esp32s2_esp32s3.c.obj) <- idf/components/esp_rom/patches/esp_rom_cache_esp32s2_esp32s3.c
+placed build/esp-idf/esp_rom/libesp_rom.a(esp_rom_cache_writeback_esp32s3.S.obj) <- idf/components/esp_rom/patches/esp_rom_cache_writeback_esp32s3.S
+placed build/esp-idf/esp_rom/libesp_rom.a(esp_rom_efuse.c.obj) <- idf/components/esp_rom/patches/esp_rom_efuse.c
+placed build/esp-idf/esp_rom/libesp_rom.a(esp_rom_spiflash.c.obj) <- idf/components/esp_rom/patches/esp_rom_spiflash.c
+placed build/esp-idf/esp_rom/libesp_rom.a(esp_rom_sys.c.obj) <- idf/components/esp_rom/patches/esp_rom_sys.c
+placed build/esp-idf/esp_security/libesp_security.a(esp_crypto_lock.c.obj) <- idf/components/esp_security/src/esp_crypto_lock.c
+placed build/esp-idf/esp_security/libesp_security.a(esp_crypto_periph_clk.c.obj) <- idf/components/esp_security/src/esp_crypto_periph_clk.c
+placed build/esp-idf/esp_security/libesp_security.a(init.c.obj) <- idf/components/esp_security/src/init.c
+placed build/esp-idf/esp_system/libesp_system.a(apb_backup_dma.c.obj) <- idf/components/esp_system/port/soc/esp32s3/apb_backup_dma.c
+placed build/esp-idf/esp_system/libesp_system.a(cache_err_int.c.obj) <- idf/components/esp_system/port/soc/esp32s3/cache_err_int.c
+placed build/esp-idf/esp_system/libesp_system.a(clk.c.obj) <- idf/components/esp_system/port/soc/esp32s3/clk.c
+placed build/esp-idf/esp_system/libesp_system.a(cpu_start.c.obj) <- idf/components/esp_system/port/cpu_start.c
+placed build/esp-idf/esp_system/libesp_system.a(crosscore_int.c.obj) <- idf/components/esp_system/crosscore_int.c
+placed build/esp-idf/esp_system/libesp_system.a(debug_helpers.c.obj) <- idf/components/esp_system/port/arch/xtensa/debug_helpers.c
+placed build/esp-idf/esp_system/libesp_system.a(debug_helpers_asm.S.obj) <- idf/components/esp_system/port/arch/xtensa/debug_helpers_asm.S
+placed build/esp-idf/esp_system/libesp_system.a(esp_err.c.obj) <- idf/components/esp_system/esp_err.c
+placed build/esp-idf/esp_system/libesp_system.a(esp_ipc.c.obj) <- idf/components/esp_system/esp_ipc.c
+placed build/esp-idf/esp_system/libesp_system.a(esp_ipc_isr.c.obj) <- idf/components/esp_system/port/esp_ipc_isr.c
+placed build/esp-idf/esp_system/libesp_system.a(esp_ipc_isr_handler.S.obj) <- idf/components/esp_system/port/arch/xtensa/esp_ipc_isr_handler.S
+placed build/esp-idf/esp_system/libesp_system.a(esp_ipc_isr_port.c.obj) <- idf/components/esp_system/port/arch/xtensa/esp_ipc_isr_port.c
+placed build/esp-idf/esp_system/libesp_system.a(esp_system.c.obj) <- idf/components/esp_system/esp_system.c
+placed build/esp-idf/esp_system/libesp_system.a(esp_system_chip.c.obj) <- idf/components/esp_system/port/esp_system_chip.c
+placed build/esp-idf/esp_system/libesp_system.a(freertos_hooks.c.obj) <- idf/components/esp_system/freertos_hooks.c
+placed build/esp-idf/esp_system/libesp_system.a(highint_hdl.S.obj) <- idf/components/esp_system/port/soc/esp32s3/highint_hdl.S
+placed build/esp-idf/esp_system/libesp_system.a(int_wdt.c.obj) <- idf/components/esp_system/int_wdt.c
+placed build/esp-idf/esp_system/libesp_system.a(panic.c.obj) <- idf/components/esp_system/panic.c
+placed build/esp-idf/esp_system/libesp_system.a(panic_arch.c.obj) <- idf/components/esp_system/port/arch/xtensa/panic_arch.c
+placed build/esp-idf/esp_system/libesp_system.a(panic_handler.c.obj) <- idf/components/esp_system/port/panic_handler.c
+placed build/esp-idf/esp_system/libesp_system.a(panic_handler_asm.S.obj) <- idf/components/esp_system/port/arch/xtensa/panic_handler_asm.S
+placed build/esp-idf/esp_system/libesp_system.a(reset_reason.c.obj) <- idf/components/esp_system/port/soc/esp32s3/reset_reason.c
+placed build/esp-idf/esp_system/libesp_system.a(startup.c.obj) <- idf/components/esp_system/startup.c
+placed build/esp-idf/esp_system/libesp_system.a(startup_funcs.c.obj) <- idf/components/esp_system/startup_funcs.c
+placed build/esp-idf/esp_system/libesp_system.a(system_internal.c.obj) <- idf/components/esp_system/port/soc/esp32s3/system_internal.c
+placed build/esp-idf/esp_system/libesp_system.a(task_wdt.c.obj) <- idf/components/esp_system/task_wdt/task_wdt.c
+placed build/esp-idf/esp_system/libesp_system.a(task_wdt_impl_timergroup.c.obj) <- idf/components/esp_system/task_wdt/task_wdt_impl_timergroup.c
+placed build/esp-idf/esp_system/libesp_system.a(ubsan.c.obj) <- idf/components/esp_system/ubsan.c
+placed build/esp-idf/esp_timer/libesp_timer.a(esp_timer.c.obj) <- idf/components/esp_timer/src/esp_timer.c
+placed build/esp-idf/esp_timer/libesp_timer.a(esp_timer_impl_common.c.obj) <- idf/components/esp_timer/src/esp_timer_impl_common.c
+placed build/esp-idf/esp_timer/libesp_timer.a(esp_timer_impl_systimer.c.obj) <- idf/components/esp_timer/src/esp_timer_impl_systimer.c
+placed build/esp-idf/esp_timer/libesp_timer.a(esp_timer_init.c.obj) <- idf/components/esp_timer/src/esp_timer_init.c
+placed build/esp-idf/esp_timer/libesp_timer.a(ets_timer_legacy.c.obj) <- idf/components/esp_timer/src/ets_timer_legacy.c
+placed build/esp-idf/esp_timer/libesp_timer.a(system_time.c.obj) <- idf/components/esp_timer/src/system_time.c
+placed build/esp-idf/esp_vfs_console/libesp_vfs_console.a(vfs_console.c.obj) <- idf/components/esp_vfs_console/vfs_console.c
+placed build/esp-idf/esp_wifi/libesp_wifi.a(esp_adapter.c.obj) <- idf/components/esp_wifi/esp32s3/esp_adapter.c
+placed build/esp-idf/esp_wifi/libesp_wifi.a(esp_wifi_regulatory.c.obj) <- idf/components/esp_wifi/regulatory/esp_wifi_regulatory.c
+placed build/esp-idf/esp_wifi/libesp_wifi.a(lib_printf.c.obj) <- idf/components/esp_wifi/src/lib_printf.c
+placed build/esp-idf/esp_wifi/libesp_wifi.a(wifi_default.c.obj) <- idf/components/esp_wifi/src/wifi_default.c
+placed build/esp-idf/esp_wifi/libesp_wifi.a(wifi_init.c.obj) <- idf/components/esp_wifi/src/wifi_init.c
+placed build/esp-idf/esp_wifi/libesp_wifi.a(wifi_netif.c.obj) <- idf/components/esp_wifi/src/wifi_netif.c
+placed build/esp-idf/esphome__esp-hub75/libesphome__esp-hub75.a(fm6126a.cpp.obj) <- project/firmware/managed_components/esphome__esp-hub75/src/drivers/fm6126a.cpp
+placed build/esp-idf/esphome__esp-hub75/libesphome__esp-hub75.a(gdma_dma.cpp.obj) <- project/firmware/managed_components/esphome__esp-hub75/src/platforms/gdma/gdma_dma.cpp
+placed build/esp-idf/esphome__esp-hub75/libesphome__esp-hub75.a(hub75_driver.cpp.obj) <- project/firmware/managed_components/esphome__esp-hub75/src/core/hub75_driver.cpp
+placed build/esp-idf/esphome__esp-hub75/libesphome__esp-hub75.a(platform_dma.cpp.obj) <- project/firmware/managed_components/esphome__esp-hub75/src/platforms/platform_dma.cpp
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_browser.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_browser.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_mem_caps.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_mem_caps.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_netif.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_netif.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_networking_lwip.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_networking_lwip.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_pcb.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_pcb.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_querier.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_querier.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_receive.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_receive.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_responder.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_responder.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_send.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_send.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_service.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_service.c
+placed build/esp-idf/espressif__mdns/libespressif__mdns.a(mdns_utils.c.obj) <- project/firmware/managed_components/espressif__mdns/mdns_utils.c
+placed build/esp-idf/freertos/libfreertos.a(app_startup.c.obj) <- idf/components/freertos/app_startup.c
+placed build/esp-idf/freertos/libfreertos.a(event_groups.c.obj) <- idf/components/freertos/FreeRTOS-Kernel/event_groups.c
+placed build/esp-idf/freertos/libfreertos.a(heap_idf.c.obj) <- idf/components/freertos/heap_idf.c
+placed build/esp-idf/freertos/libfreertos.a(idf_additions.c.obj) <- idf/components/freertos/esp_additions/idf_additions.c
+placed build/esp-idf/freertos/libfreertos.a(list.c.obj) <- idf/components/freertos/FreeRTOS-Kernel/list.c
+placed build/esp-idf/freertos/libfreertos.a(port.c.obj) <- idf/components/freertos/FreeRTOS-Kernel/portable/xtensa/port.c
+placed build/esp-idf/freertos/libfreertos.a(port_common.c.obj) <- idf/components/freertos/port_common.c
+placed build/esp-idf/freertos/libfreertos.a(port_systick.c.obj) <- idf/components/freertos/port_systick.c
+placed build/esp-idf/freertos/libfreertos.a(portasm.S.obj) <- idf/components/freertos/FreeRTOS-Kernel/portable/xtensa/portasm.S
+placed build/esp-idf/freertos/libfreertos.a(queue.c.obj) <- idf/components/freertos/FreeRTOS-Kernel/queue.c
+placed build/esp-idf/freertos/libfreertos.a(stream_buffer.c.obj) <- idf/components/freertos/FreeRTOS-Kernel/stream_buffer.c
+placed build/esp-idf/freertos/libfreertos.a(tasks.c.obj) <- idf/components/freertos/FreeRTOS-Kernel/tasks.c
+placed build/esp-idf/gamekit/libgamekit.a(font_game8.c.obj) <- project/gamekit/src/font_game8.c
+placed build/esp-idf/gamekit/libgamekit.a(game_cave.c.obj) <- project/gamekit/examples/cave/game_cave.c
+placed build/esp-idf/gamekit/libgamekit.a(game_gallery.c.obj) <- project/gamekit/examples/gallery/game_gallery.c
+placed build/esp-idf/gamekit/libgamekit.a(game_maze.c.obj) <- project/gamekit/examples/maze/game_maze.c
+placed build/esp-idf/gamekit/libgamekit.a(game_probe.c.obj) <- project/gamekit/examples/probe/game_probe.c
+placed build/esp-idf/gamekit/libgamekit.a(game_racer.c.obj) <- project/gamekit/examples/racer/game_racer.c
+placed build/esp-idf/gamekit/libgamekit.a(game_rally.c.obj) <- project/gamekit/examples/rally/game_rally.c
+placed build/esp-idf/gamekit/libgamekit.a(game_registry.c.obj) <- project/gamekit/fw/game_registry.c
+placed build/esp-idf/gamekit/libgamekit.a(game_snake.c.obj) <- project/gamekit/examples/snake/game_snake.c
+placed build/esp-idf/gamekit/libgamekit.a(net_loopback.c.obj) <- project/gamekit/src/net_loopback.c
+placed build/esp-idf/gamekit/libgamekit.a(runtime.c.obj) <- project/gamekit/src/runtime.c
+placed build/esp-idf/gamekit/libgamekit.a(seats.c.obj) <- project/gamekit/src/seats.c
+placed build/esp-idf/gamekit/libgamekit.a(view.c.obj) <- project/gamekit/src/view.c
+placed build/esp-idf/hal/libhal.a(aes_hal.c.obj) <- idf/components/hal/aes_hal.c
+placed build/esp-idf/hal/libhal.a(brownout_hal.c.obj) <- idf/components/hal/brownout_hal.c
+placed build/esp-idf/hal/libhal.a(cache_hal.c.obj) <- idf/components/hal/cache_hal.c
+placed build/esp-idf/hal/libhal.a(clk_tree_hal.c.obj) <- idf/components/hal/esp32s3/clk_tree_hal.c
+placed build/esp-idf/hal/libhal.a(efuse_hal.c.obj) <- idf/components/hal/efuse_hal.c
+placed build/esp-idf/hal/libhal.a(efuse_hal.c.obj) <- idf/components/hal/esp32s3/efuse_hal.c
+placed build/esp-idf/hal/libhal.a(gdma_hal_ahb_v1.c.obj) <- idf/components/hal/gdma_hal_ahb_v1.c
+placed build/esp-idf/hal/libhal.a(gdma_hal_top.c.obj) <- idf/components/hal/gdma_hal_top.c
+placed build/esp-idf/hal/libhal.a(gpio_hal.c.obj) <- idf/components/hal/gpio_hal.c
+placed build/esp-idf/hal/libhal.a(mmu_hal.c.obj) <- idf/components/hal/mmu_hal.c
+placed build/esp-idf/hal/libhal.a(mpi_hal.c.obj) <- idf/components/hal/mpi_hal.c
+placed build/esp-idf/hal/libhal.a(mpu_hal.c.obj) <- idf/components/hal/mpu_hal.c
+placed build/esp-idf/hal/libhal.a(sha_hal.c.obj) <- idf/components/hal/sha_hal.c
+placed build/esp-idf/hal/libhal.a(spi_flash_encrypt_hal_iram.c.obj) <- idf/components/hal/spi_flash_encrypt_hal_iram.c
+placed build/esp-idf/hal/libhal.a(spi_flash_hal.c.obj) <- idf/components/hal/spi_flash_hal.c
+placed build/esp-idf/hal/libhal.a(spi_flash_hal_gpspi.c.obj) <- idf/components/hal/spi_flash_hal_gpspi.c
+placed build/esp-idf/hal/libhal.a(spi_flash_hal_iram.c.obj) <- idf/components/hal/spi_flash_hal_iram.c
+placed build/esp-idf/hal/libhal.a(systimer_hal.c.obj) <- idf/components/hal/systimer_hal.c
+placed build/esp-idf/hal/libhal.a(uart_hal.c.obj) <- idf/components/hal/uart_hal.c
+placed build/esp-idf/hal/libhal.a(uart_hal_iram.c.obj) <- idf/components/hal/uart_hal_iram.c
+placed build/esp-idf/heap/libheap.a(heap_caps.c.obj) <- idf/components/heap/heap_caps.c
+placed build/esp-idf/heap/libheap.a(heap_caps_base.c.obj) <- idf/components/heap/heap_caps_base.c
+placed build/esp-idf/heap/libheap.a(heap_caps_init.c.obj) <- idf/components/heap/heap_caps_init.c
+placed build/esp-idf/heap/libheap.a(memory_layout.c.obj) <- idf/components/heap/port/esp32s3/memory_layout.c
+placed build/esp-idf/heap/libheap.a(memory_layout_utils.c.obj) <- idf/components/heap/port/memory_layout_utils.c
+placed build/esp-idf/heap/libheap.a(multi_heap.c.obj) <- idf/components/heap/multi_heap.c
+placed build/esp-idf/heap/libheap.a(tlsf.c.obj) <- idf/components/heap/tlsf/tlsf.c
+placed build/esp-idf/http_parser/libhttp_parser.a(http_parser.c.obj) <- idf/components/http_parser/http_parser.c
+placed build/esp-idf/log/liblog.a(log.c.obj) <- idf/components/log/src/log.c
+placed build/esp-idf/log/liblog.a(log_binary_heap.c.obj) <- idf/components/log/src/log_level/tag_log_level/cache/log_binary_heap.c
+placed build/esp-idf/log/liblog.a(log_level.c.obj) <- idf/components/log/src/log_level/log_level.c
+placed build/esp-idf/log/liblog.a(log_linked_list.c.obj) <- idf/components/log/src/log_level/tag_log_level/linked_list/log_linked_list.c
+placed build/esp-idf/log/liblog.a(log_lock.c.obj) <- idf/components/log/src/os/log_lock.c
+placed build/esp-idf/log/liblog.a(log_timestamp.c.obj) <- idf/components/log/src/os/log_timestamp.c
+placed build/esp-idf/log/liblog.a(log_write.c.obj) <- idf/components/log/src/os/log_write.c
+placed build/esp-idf/log/liblog.a(tag_log_level.c.obj) <- idf/components/log/src/log_level/tag_log_level/tag_log_level.c
+placed build/esp-idf/log/liblog.a(util.c.obj) <- idf/components/log/src/os/util.c
+placed build/esp-idf/log/liblog.a(util.c.obj) <- idf/components/log/src/util.c
+placed build/esp-idf/lwip/liblwip.a(acd_dhcp_check.c.obj) <- idf/components/lwip/port/acd_dhcp_check.c
+placed build/esp-idf/lwip/liblwip.a(api_lib.c.obj) <- idf/components/lwip/lwip/src/api/api_lib.c
+placed build/esp-idf/lwip/liblwip.a(api_msg.c.obj) <- idf/components/lwip/lwip/src/api/api_msg.c
+placed build/esp-idf/lwip/liblwip.a(def.c.obj) <- idf/components/lwip/lwip/src/core/def.c
+placed build/esp-idf/lwip/liblwip.a(dhcp.c.obj) <- idf/components/lwip/lwip/src/core/ipv4/dhcp.c
+placed build/esp-idf/lwip/liblwip.a(dhcpserver.c.obj) <- idf/components/lwip/apps/dhcpserver/dhcpserver.c
+placed build/esp-idf/lwip/liblwip.a(dns.c.obj) <- idf/components/lwip/lwip/src/core/dns.c
+placed build/esp-idf/lwip/liblwip.a(err.c.obj) <- idf/components/lwip/lwip/src/api/err.c
+placed build/esp-idf/lwip/liblwip.a(etharp.c.obj) <- idf/components/lwip/lwip/src/core/ipv4/etharp.c
+placed build/esp-idf/lwip/liblwip.a(ethernet.c.obj) <- idf/components/lwip/lwip/src/netif/ethernet.c
+placed build/esp-idf/lwip/liblwip.a(ethip6.c.obj) <- idf/components/lwip/lwip/src/core/ipv6/ethip6.c
+placed build/esp-idf/lwip/liblwip.a(icmp.c.obj) <- idf/components/lwip/lwip/src/core/ipv4/icmp.c
+placed build/esp-idf/lwip/liblwip.a(icmp6.c.obj) <- idf/components/lwip/lwip/src/core/ipv6/icmp6.c
+placed build/esp-idf/lwip/liblwip.a(igmp.c.obj) <- idf/components/lwip/lwip/src/core/ipv4/igmp.c
+placed build/esp-idf/lwip/liblwip.a(inet_chksum.c.obj) <- idf/components/lwip/lwip/src/core/inet_chksum.c
+placed build/esp-idf/lwip/liblwip.a(init.c.obj) <- idf/components/lwip/lwip/src/core/init.c
+placed build/esp-idf/lwip/liblwip.a(ip.c.obj) <- idf/components/lwip/lwip/src/core/ip.c
+placed build/esp-idf/lwip/liblwip.a(ip4.c.obj) <- idf/components/lwip/lwip/src/core/ipv4/ip4.c
+placed build/esp-idf/lwip/liblwip.a(ip4_addr.c.obj) <- idf/components/lwip/lwip/src/core/ipv4/ip4_addr.c
+placed build/esp-idf/lwip/liblwip.a(ip4_frag.c.obj) <- idf/components/lwip/lwip/src/core/ipv4/ip4_frag.c
+placed build/esp-idf/lwip/liblwip.a(ip6.c.obj) <- idf/components/lwip/lwip/src/core/ipv6/ip6.c
+placed build/esp-idf/lwip/liblwip.a(ip6_addr.c.obj) <- idf/components/lwip/lwip/src/core/ipv6/ip6_addr.c
+placed build/esp-idf/lwip/liblwip.a(ip6_frag.c.obj) <- idf/components/lwip/lwip/src/core/ipv6/ip6_frag.c
+placed build/esp-idf/lwip/liblwip.a(lwip_default_hooks.c.obj) <- idf/components/lwip/port/hooks/lwip_default_hooks.c
+placed build/esp-idf/lwip/liblwip.a(mem.c.obj) <- idf/components/lwip/lwip/src/core/mem.c
+placed build/esp-idf/lwip/liblwip.a(memp.c.obj) <- idf/components/lwip/lwip/src/core/memp.c
+placed build/esp-idf/lwip/liblwip.a(mld6.c.obj) <- idf/components/lwip/lwip/src/core/ipv6/mld6.c
+placed build/esp-idf/lwip/liblwip.a(nd6.c.obj) <- idf/components/lwip/lwip/src/core/ipv6/nd6.c
+placed build/esp-idf/lwip/liblwip.a(netbuf.c.obj) <- idf/components/lwip/lwip/src/api/netbuf.c
+placed build/esp-idf/lwip/liblwip.a(netdb.c.obj) <- idf/components/lwip/lwip/src/api/netdb.c
+placed build/esp-idf/lwip/liblwip.a(netif.c.obj) <- idf/components/lwip/lwip/src/core/netif.c
+placed build/esp-idf/lwip/liblwip.a(pbuf.c.obj) <- idf/components/lwip/lwip/src/core/pbuf.c
+placed build/esp-idf/lwip/liblwip.a(raw.c.obj) <- idf/components/lwip/lwip/src/core/raw.c
+placed build/esp-idf/lwip/liblwip.a(sntp.c.obj) <- idf/components/lwip/apps/sntp/sntp.c
+placed build/esp-idf/lwip/liblwip.a(sntp.c.obj) <- idf/components/lwip/lwip/src/apps/sntp/sntp.c
+placed build/esp-idf/lwip/liblwip.a(sockets.c.obj) <- idf/components/lwip/lwip/src/api/sockets.c
+placed build/esp-idf/lwip/liblwip.a(sockets_ext.c.obj) <- idf/components/lwip/port/sockets_ext.c
+placed build/esp-idf/lwip/liblwip.a(sys_arch.c.obj) <- idf/components/lwip/port/freertos/sys_arch.c
+placed build/esp-idf/lwip/liblwip.a(tcp.c.obj) <- idf/components/lwip/lwip/src/core/tcp.c
+placed build/esp-idf/lwip/liblwip.a(tcp_in.c.obj) <- idf/components/lwip/lwip/src/core/tcp_in.c
+placed build/esp-idf/lwip/liblwip.a(tcp_isn_default.c.obj) <- idf/components/lwip/port/hooks/tcp_isn_default.c
+placed build/esp-idf/lwip/liblwip.a(tcp_out.c.obj) <- idf/components/lwip/lwip/src/core/tcp_out.c
+placed build/esp-idf/lwip/liblwip.a(tcpip.c.obj) <- idf/components/lwip/lwip/src/api/tcpip.c
+placed build/esp-idf/lwip/liblwip.a(timeouts.c.obj) <- idf/components/lwip/lwip/src/core/timeouts.c
+placed build/esp-idf/lwip/liblwip.a(udp.c.obj) <- idf/components/lwip/lwip/src/core/udp.c
+placed build/esp-idf/lwip/liblwip.a(vfs_lwip.c.obj) <- idf/components/lwip/port/esp32xx/vfs_lwip.c
+placed build/esp-idf/main/libmain.a(air.c.obj) <- project/firmware/main/providers/air.c
+placed build/esp-idf/main/libmain.a(api_server.c.obj) <- project/firmware/main/net/api_server.c
+placed build/esp-idf/main/libmain.a(ble.c.obj) <- project/firmware/main/net/ble.c
+placed build/esp-idf/main/libmain.a(config.c.obj) <- project/firmware/main/config.c
+placed build/esp-idf/main/libmain.a(display_store.c.obj) <- project/firmware/main/display_store.c
+placed build/esp-idf/main/libmain.a(flash_write.c.obj) <- project/firmware/main/net/flash_write.c
+placed build/esp-idf/main/libmain.a(frame_snapshot.c.obj) <- project/firmware/main/frame_snapshot.c
+placed build/esp-idf/main/libmain.a(game_runner.c.obj) <- project/firmware/main/games/game_runner.c
+placed build/esp-idf/main/libmain.a(http_get.c.obj) <- project/firmware/main/net/http_get.c
+placed build/esp-idf/main/libmain.a(layout_store.c.obj) <- project/firmware/main/layout_store.c
+placed build/esp-idf/main/libmain.a(main.c.obj) <- project/firmware/main/main.c
+placed build/esp-idf/main/libmain.a(mini.json.S.obj) <- build/mini.json.S
+placed build/esp-idf/main/libmain.a(model_store.c.obj) <- project/firmware/main/model_store.c
+placed build/esp-idf/main/libmain.a(netlog.c.obj) <- project/firmware/main/netlog.c
+placed build/esp-idf/main/libmain.a(openmeteo.c.obj) <- project/firmware/main/providers/openmeteo.c
+placed build/esp-idf/main/libmain.a(ota.c.obj) <- project/firmware/main/net/ota.c
+placed build/esp-idf/main/libmain.a(owner_bonds.c.obj) <- project/firmware/main/net/owner_bonds.c
+placed build/esp-idf/main/libmain.a(owner_identity.c.obj) <- project/firmware/main/net/owner_identity.c
+placed build/esp-idf/main/libmain.a(owner_panel.c.obj) <- project/firmware/main/net/owner_panel.c
+placed build/esp-idf/main/libmain.a(panel.cpp.obj) <- project/firmware/main/panel.cpp
+placed build/esp-idf/main/libmain.a(provider.c.obj) <- project/firmware/main/providers/provider.c
+placed build/esp-idf/main/libmain.a(provision.c.obj) <- project/firmware/main/net/provision.c
+placed build/esp-idf/main/libmain.a(sntp_time.c.obj) <- project/firmware/main/net/sntp_time.c
+placed build/esp-idf/main/libmain.a(traffic.c.obj) <- project/firmware/main/providers/traffic.c
+placed build/esp-idf/main/libmain.a(wifi.c.obj) <- project/firmware/main/net/wifi.c
+placed build/esp-idf/mbedtls/libmbedtls.a(esp_crt_bundle.c.obj) <- idf/components/mbedtls/esp_crt_bundle/esp_crt_bundle.c
+placed build/esp-idf/mbedtls/libmbedtls.a(x509_crt_bundle.S.obj) <- build/x509_crt_bundle.S
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(aria.c.obj) <- idf/components/mbedtls/mbedtls/library/aria.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(asn1parse.c.obj) <- idf/components/mbedtls/mbedtls/library/asn1parse.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(asn1write.c.obj) <- idf/components/mbedtls/mbedtls/library/asn1write.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(base64.c.obj) <- idf/components/mbedtls/mbedtls/library/base64.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(bignum.c.obj) <- idf/components/mbedtls/mbedtls/library/bignum.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(bignum_alt.c.obj) <- idf/components/mbedtls/port/bignum/bignum_alt.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(bignum_core.c.obj) <- idf/components/mbedtls/mbedtls/library/bignum_core.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(ccm.c.obj) <- idf/components/mbedtls/mbedtls/library/ccm.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(cipher.c.obj) <- idf/components/mbedtls/mbedtls/library/cipher.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(cipher_wrap.c.obj) <- idf/components/mbedtls/mbedtls/library/cipher_wrap.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(cmac.c.obj) <- idf/components/mbedtls/mbedtls/library/cmac.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(constant_time.c.obj) <- idf/components/mbedtls/mbedtls/library/constant_time.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(ctr_drbg.c.obj) <- idf/components/mbedtls/mbedtls/library/ctr_drbg.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(ecdh.c.obj) <- idf/components/mbedtls/mbedtls/library/ecdh.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(ecdsa.c.obj) <- idf/components/mbedtls/mbedtls/library/ecdsa.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(ecp.c.obj) <- idf/components/mbedtls/mbedtls/library/ecp.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(ecp_curves.c.obj) <- idf/components/mbedtls/mbedtls/library/ecp_curves.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(entropy.c.obj) <- idf/components/mbedtls/mbedtls/library/entropy.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_aes.c.obj) <- idf/components/mbedtls/port/aes/dma/esp_aes.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_aes_common.c.obj) <- idf/components/mbedtls/port/aes/esp_aes_common.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_aes_dma_core.c.obj) <- idf/components/mbedtls/port/aes/dma/esp_aes_dma_core.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_aes_gcm.c.obj) <- idf/components/mbedtls/port/aes/esp_aes_gcm.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_aes_gdma_impl.c.obj) <- idf/components/mbedtls/port/aes/dma/esp_aes_gdma_impl.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_aes_xts.c.obj) <- idf/components/mbedtls/port/aes/esp_aes_xts.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_bignum.c.obj) <- idf/components/mbedtls/port/bignum/esp_bignum.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_crypto_shared_gdma.c.obj) <- idf/components/mbedtls/port/crypto_shared_gdma/esp_crypto_shared_gdma.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_hardware.c.obj) <- idf/components/mbedtls/port/esp_hardware.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_md.c.obj) <- idf/components/mbedtls/port/md/esp_md.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_mem.c.obj) <- idf/components/mbedtls/port/esp_mem.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_sha.c.obj) <- idf/components/mbedtls/port/sha/esp_sha.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_sha1.c.obj) <- idf/components/mbedtls/port/sha/core/esp_sha1.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_sha256.c.obj) <- idf/components/mbedtls/port/sha/core/esp_sha256.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_sha512.c.obj) <- idf/components/mbedtls/port/sha/core/esp_sha512.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(esp_sha_gdma_impl.c.obj) <- idf/components/mbedtls/port/sha/core/esp_sha_gdma_impl.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(gcm.c.obj) <- idf/components/mbedtls/mbedtls/library/gcm.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(hmac_drbg.c.obj) <- idf/components/mbedtls/mbedtls/library/hmac_drbg.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(md.c.obj) <- idf/components/mbedtls/mbedtls/library/md.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(md5.c.obj) <- idf/components/mbedtls/mbedtls/library/md5.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(oid.c.obj) <- idf/components/mbedtls/mbedtls/library/oid.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pem.c.obj) <- idf/components/mbedtls/mbedtls/library/pem.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pk.c.obj) <- idf/components/mbedtls/mbedtls/library/pk.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pk_ecc.c.obj) <- idf/components/mbedtls/mbedtls/library/pk_ecc.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pk_wrap.c.obj) <- idf/components/mbedtls/mbedtls/library/pk_wrap.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pkcs12.c.obj) <- idf/components/mbedtls/mbedtls/library/pkcs12.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pkcs5.c.obj) <- idf/components/mbedtls/mbedtls/library/pkcs5.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pkparse.c.obj) <- idf/components/mbedtls/mbedtls/library/pkparse.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(pkwrite.c.obj) <- idf/components/mbedtls/mbedtls/library/pkwrite.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(platform.c.obj) <- idf/components/mbedtls/mbedtls/library/platform.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(platform_util.c.obj) <- idf/components/mbedtls/mbedtls/library/platform_util.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(rsa.c.obj) <- idf/components/mbedtls/mbedtls/library/rsa.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(rsa_alt_helpers.c.obj) <- idf/components/mbedtls/mbedtls/library/rsa_alt_helpers.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(sha.c.obj) <- idf/components/mbedtls/port/sha/core/sha.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(sha1.c.obj) <- idf/components/mbedtls/mbedtls/library/sha1.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(sha256.c.obj) <- idf/components/mbedtls/mbedtls/library/sha256.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedcrypto.a(sha512.c.obj) <- idf/components/mbedtls/mbedtls/library/sha512.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(esp_platform_time.c.obj) <- idf/components/mbedtls/port/esp_platform_time.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(net_sockets.c.obj) <- idf/components/mbedtls/port/net_sockets.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(ssl_ciphersuites.c.obj) <- idf/components/mbedtls/mbedtls/library/ssl_ciphersuites.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(ssl_client.c.obj) <- idf/components/mbedtls/mbedtls/library/ssl_client.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(ssl_msg.c.obj) <- idf/components/mbedtls/mbedtls/library/ssl_msg.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(ssl_tls.c.obj) <- idf/components/mbedtls/mbedtls/library/ssl_tls.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(ssl_tls12_client.c.obj) <- idf/components/mbedtls/mbedtls/library/ssl_tls12_client.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedtls.a(ssl_tls12_server.c.obj) <- idf/components/mbedtls/mbedtls/library/ssl_tls12_server.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedx509.a(x509.c.obj) <- idf/components/mbedtls/mbedtls/library/x509.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedx509.a(x509_create.c.obj) <- idf/components/mbedtls/mbedtls/library/x509_create.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedx509.a(x509_crt.c.obj) <- idf/components/mbedtls/mbedtls/library/x509_crt.c
+placed build/esp-idf/mbedtls/mbedtls/library/libmbedx509.a(x509write_crt.c.obj) <- idf/components/mbedtls/mbedtls/library/x509write_crt.c
+placed build/esp-idf/mirror_core/libmirror_core.a(canvas.c.obj) <- project/core/src/canvas.c
+placed build/esp-idf/mirror_core/libmirror_core.a(color.c.obj) <- project/core/src/color.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font.c.obj) <- project/core/src/font.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display10.c.obj) <- project/core/src/fonts/font_display10.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display11.c.obj) <- project/core/src/fonts/font_display11.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display12.c.obj) <- project/core/src/fonts/font_display12.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display14.c.obj) <- project/core/src/fonts/font_display14.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display16.c.obj) <- project/core/src/fonts/font_display16.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display18.c.obj) <- project/core/src/fonts/font_display18.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display20.c.obj) <- project/core/src/fonts/font_display20.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display24.c.obj) <- project/core/src/fonts/font_display24.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display28.c.obj) <- project/core/src/fonts/font_display28.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display32.c.obj) <- project/core/src/fonts/font_display32.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display40.c.obj) <- project/core/src/fonts/font_display40.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display48.c.obj) <- project/core/src/fonts/font_display48.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display6.c.obj) <- project/core/src/fonts/font_display6.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display7.c.obj) <- project/core/src/fonts/font_display7.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display8.c.obj) <- project/core/src/fonts/font_display8.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display9.c.obj) <- project/core/src/fonts/font_display9.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin10.c.obj) <- project/core/src/fonts/font_display_thin10.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin11.c.obj) <- project/core/src/fonts/font_display_thin11.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin12.c.obj) <- project/core/src/fonts/font_display_thin12.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin14.c.obj) <- project/core/src/fonts/font_display_thin14.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin16.c.obj) <- project/core/src/fonts/font_display_thin16.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin18.c.obj) <- project/core/src/fonts/font_display_thin18.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin20.c.obj) <- project/core/src/fonts/font_display_thin20.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin24.c.obj) <- project/core/src/fonts/font_display_thin24.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin6.c.obj) <- project/core/src/fonts/font_display_thin6.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin7.c.obj) <- project/core/src/fonts/font_display_thin7.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin8.c.obj) <- project/core/src/fonts/font_display_thin8.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_display_thin9.c.obj) <- project/core/src/fonts/font_display_thin9.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_micro7.c.obj) <- project/core/src/fonts/font_micro7.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_registry.c.obj) <- project/core/src/fonts/font_registry.c
+placed build/esp-idf/mirror_core/libmirror_core.a(font_wx16.c.obj) <- project/core/src/fonts/font_wx16.c
+placed build/esp-idf/mirror_core/libmirror_core.a(gamma_table.c.obj) <- project/core/src/gamma_table.c
+placed build/esp-idf/mirror_core/libmirror_core.a(json.c.obj) <- project/core/src/json.c
+placed build/esp-idf/mirror_core/libmirror_core.a(layout_json.c.obj) <- project/core/src/layout_json.c
+placed build/esp-idf/mirror_core/libmirror_core.a(model.c.obj) <- project/core/src/model.c
+placed build/esp-idf/mirror_core/libmirror_core.a(render.c.obj) <- project/core/src/render.c
+placed build/esp-idf/newlib/libnewlib.a(abort.c.obj) <- idf/components/newlib/src/abort.c
+placed build/esp-idf/newlib/libnewlib.a(assert.c.obj) <- idf/components/newlib/src/assert.c
+placed build/esp-idf/newlib/libnewlib.a(esp_time_impl.c.obj) <- idf/components/newlib/src/port/esp_time_impl.c
+placed build/esp-idf/newlib/libnewlib.a(getentropy.c.obj) <- idf/components/newlib/src/getentropy.c
+placed build/esp-idf/newlib/libnewlib.a(heap.c.obj) <- idf/components/newlib/src/heap.c
+placed build/esp-idf/newlib/libnewlib.a(init.c.obj) <- idf/components/newlib/src/init.c
+placed build/esp-idf/newlib/libnewlib.a(locks.c.obj) <- idf/components/newlib/src/locks.c
+placed build/esp-idf/newlib/libnewlib.a(newlib_init.c.obj) <- idf/components/newlib/src/newlib_init.c
+placed build/esp-idf/newlib/libnewlib.a(pthread.c.obj) <- idf/components/newlib/src/pthread.c
+placed build/esp-idf/newlib/libnewlib.a(reent_init.c.obj) <- idf/components/newlib/src/reent_init.c
+placed build/esp-idf/newlib/libnewlib.a(reent_syscalls.c.obj) <- idf/components/newlib/src/reent_syscalls.c
+placed build/esp-idf/newlib/libnewlib.a(stdatomic.c.obj) <- idf/components/newlib/src/stdatomic.c
+placed build/esp-idf/newlib/libnewlib.a(stdatomic_s32c1i.c.obj) <- idf/components/newlib/src/port/xtensa/stdatomic_s32c1i.c
+placed build/esp-idf/newlib/libnewlib.a(syscalls.c.obj) <- idf/components/newlib/src/syscalls.c
+placed build/esp-idf/newlib/libnewlib.a(time.c.obj) <- idf/components/newlib/src/time.c
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_api.cpp.obj) <- idf/components/nvs_flash/src/nvs_api.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_handle_simple.cpp.obj) <- idf/components/nvs_flash/src/nvs_handle_simple.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_item_hash_list.cpp.obj) <- idf/components/nvs_flash/src/nvs_item_hash_list.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_page.cpp.obj) <- idf/components/nvs_flash/src/nvs_page.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_pagemanager.cpp.obj) <- idf/components/nvs_flash/src/nvs_pagemanager.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_partition.cpp.obj) <- idf/components/nvs_flash/src/nvs_partition.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_partition_lookup.cpp.obj) <- idf/components/nvs_flash/src/nvs_partition_lookup.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_partition_manager.cpp.obj) <- idf/components/nvs_flash/src/nvs_partition_manager.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_platform.cpp.obj) <- idf/components/nvs_flash/src/nvs_platform.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_storage.cpp.obj) <- idf/components/nvs_flash/src/nvs_storage.cpp
+placed build/esp-idf/nvs_flash/libnvs_flash.a(nvs_types.cpp.obj) <- idf/components/nvs_flash/src/nvs_types.cpp
+placed build/esp-idf/nvs_sec_provider/libnvs_sec_provider.a(nvs_sec_provider.c.obj) <- idf/components/nvs_sec_provider/nvs_sec_provider.c
+placed build/esp-idf/pthread/libpthread.a(pthread.c.obj) <- idf/components/pthread/pthread.c
+placed build/esp-idf/pthread/libpthread.a(pthread_cond_var.c.obj) <- idf/components/pthread/pthread_cond_var.c
+placed build/esp-idf/pthread/libpthread.a(pthread_local_storage.c.obj) <- idf/components/pthread/pthread_local_storage.c
+placed build/esp-idf/pthread/libpthread.a(pthread_rwlock.c.obj) <- idf/components/pthread/pthread_rwlock.c
+placed build/esp-idf/pthread/libpthread.a(pthread_semaphore.c.obj) <- idf/components/pthread/pthread_semaphore.c
+placed build/esp-idf/soc/libsoc.a(dport_access_common.c.obj) <- idf/components/soc/dport_access_common.c
+placed build/esp-idf/soc/libsoc.a(gpio_periph.c.obj) <- idf/components/soc/esp32s3/gpio_periph.c
+placed build/esp-idf/soc/libsoc.a(interrupts.c.obj) <- idf/components/soc/esp32s3/interrupts.c
+placed build/esp-idf/soc/libsoc.a(mpi_periph.c.obj) <- idf/components/soc/esp32s3/mpi_periph.c
+placed build/esp-idf/soc/libsoc.a(rtc_io_periph.c.obj) <- idf/components/soc/esp32s3/rtc_io_periph.c
+placed build/esp-idf/soc/libsoc.a(temperature_sensor_periph.c.obj) <- idf/components/soc/esp32s3/temperature_sensor_periph.c
+placed build/esp-idf/spi_flash/libspi_flash.a(cache_utils.c.obj) <- idf/components/spi_flash/cache_utils.c
+placed build/esp-idf/spi_flash/libspi_flash.a(esp_flash_api.c.obj) <- idf/components/spi_flash/esp_flash_api.c
+placed build/esp-idf/spi_flash/libspi_flash.a(esp_flash_spi_init.c.obj) <- idf/components/spi_flash/esp_flash_spi_init.c
+placed build/esp-idf/spi_flash/libspi_flash.a(flash_brownout_hook.c.obj) <- idf/components/spi_flash/flash_brownout_hook.c
+placed build/esp-idf/spi_flash/libspi_flash.a(flash_mmap.c.obj) <- idf/components/spi_flash/flash_mmap.c
+placed build/esp-idf/spi_flash/libspi_flash.a(flash_ops.c.obj) <- idf/components/spi_flash/flash_ops.c
+placed build/esp-idf/spi_flash/libspi_flash.a(memspi_host_driver.c.obj) <- idf/components/spi_flash/memspi_host_driver.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_boya.c.obj) <- idf/components/spi_flash/spi_flash_chip_boya.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_drivers.c.obj) <- idf/components/spi_flash/spi_flash_chip_drivers.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_gd.c.obj) <- idf/components/spi_flash/spi_flash_chip_gd.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_generic.c.obj) <- idf/components/spi_flash/spi_flash_chip_generic.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_issi.c.obj) <- idf/components/spi_flash/spi_flash_chip_issi.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_mxic.c.obj) <- idf/components/spi_flash/spi_flash_chip_mxic.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_mxic_opi.c.obj) <- idf/components/spi_flash/spi_flash_chip_mxic_opi.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_th.c.obj) <- idf/components/spi_flash/spi_flash_chip_th.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_chip_winbond.c.obj) <- idf/components/spi_flash/spi_flash_chip_winbond.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_hpm_enable.c.obj) <- idf/components/spi_flash/spi_flash_hpm_enable.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_oct_flash_init.c.obj) <- idf/components/spi_flash/esp32s3/spi_flash_oct_flash_init.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_os_func_app.c.obj) <- idf/components/spi_flash/spi_flash_os_func_app.c
+placed build/esp-idf/spi_flash/libspi_flash.a(spi_flash_os_func_noos.c.obj) <- idf/components/spi_flash/spi_flash_os_func_noos.c
+placed build/esp-idf/spiffs/libspiffs.a(esp_spiffs.c.obj) <- idf/components/spiffs/esp_spiffs.c
+placed build/esp-idf/spiffs/libspiffs.a(spiffs_api.c.obj) <- idf/components/spiffs/spiffs_api.c
+placed build/esp-idf/spiffs/libspiffs.a(spiffs_cache.c.obj) <- idf/components/spiffs/spiffs/src/spiffs_cache.c
+placed build/esp-idf/spiffs/libspiffs.a(spiffs_gc.c.obj) <- idf/components/spiffs/spiffs/src/spiffs_gc.c
+placed build/esp-idf/spiffs/libspiffs.a(spiffs_hydrogen.c.obj) <- idf/components/spiffs/spiffs/src/spiffs_hydrogen.c
+placed build/esp-idf/spiffs/libspiffs.a(spiffs_nucleus.c.obj) <- idf/components/spiffs/spiffs/src/spiffs_nucleus.c
+placed build/esp-idf/tcp_transport/libtcp_transport.a(transport.c.obj) <- idf/components/tcp_transport/transport.c
+placed build/esp-idf/tcp_transport/libtcp_transport.a(transport_internal.c.obj) <- idf/components/tcp_transport/transport_internal.c
+placed build/esp-idf/tcp_transport/libtcp_transport.a(transport_ssl.c.obj) <- idf/components/tcp_transport/transport_ssl.c
+placed build/esp-idf/vfs/libvfs.a(nullfs.c.obj) <- idf/components/vfs/nullfs.c
+placed build/esp-idf/vfs/libvfs.a(vfs.c.obj) <- idf/components/vfs/vfs.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(aes-ccm.c.obj) <- idf/components/wpa_supplicant/src/crypto/aes-ccm.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(aes-gcm.c.obj) <- idf/components/wpa_supplicant/src/crypto/aes-gcm.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(aes-unwrap.c.obj) <- idf/components/wpa_supplicant/src/crypto/aes-unwrap.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(aes-wrap.c.obj) <- idf/components/wpa_supplicant/src/crypto/aes-wrap.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(ap_config.c.obj) <- idf/components/wpa_supplicant/src/ap/ap_config.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(ccmp.c.obj) <- idf/components/wpa_supplicant/src/crypto/ccmp.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(common.c.obj) <- idf/components/wpa_supplicant/src/utils/common.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(crypto_mbedtls-bignum.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/crypto/crypto_mbedtls-bignum.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(crypto_mbedtls-ec.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/crypto/crypto_mbedtls-ec.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(crypto_mbedtls.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/crypto/crypto_mbedtls.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(crypto_ops.c.obj) <- idf/components/wpa_supplicant/src/crypto/crypto_ops.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(eloop.c.obj) <- idf/components/wpa_supplicant/port/eloop.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(esp_common.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/esp_common.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(esp_eap_client.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/esp_eap_client.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(esp_hostap.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/esp_hostap.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(esp_owe.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/esp_owe.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(esp_wpa_main.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/esp_wpa_main.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(esp_wpas_glue.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/esp_wpas_glue.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(esp_wps.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/esp_wps.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(fastpsk.c.obj) <- idf/components/wpa_supplicant/esp_supplicant/src/crypto/fastpsk.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(ieee802_11.c.obj) <- idf/components/wpa_supplicant/src/ap/ieee802_11.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(os_xtensa.c.obj) <- idf/components/wpa_supplicant/port/os_xtensa.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(pmksa_cache.c.obj) <- idf/components/wpa_supplicant/src/rsn_supp/pmksa_cache.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(pmksa_cache_auth.c.obj) <- idf/components/wpa_supplicant/src/ap/pmksa_cache_auth.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(rc4.c.obj) <- idf/components/wpa_supplicant/src/crypto/rc4.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(sha1-prf.c.obj) <- idf/components/wpa_supplicant/src/crypto/sha1-prf.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(sha256-kdf.c.obj) <- idf/components/wpa_supplicant/src/crypto/sha256-kdf.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(sha256-prf.c.obj) <- idf/components/wpa_supplicant/src/crypto/sha256-prf.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(sta_info.c.obj) <- idf/components/wpa_supplicant/src/ap/sta_info.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wpa.c.obj) <- idf/components/wpa_supplicant/src/rsn_supp/wpa.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wpa_auth.c.obj) <- idf/components/wpa_supplicant/src/ap/wpa_auth.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wpa_auth_ie.c.obj) <- idf/components/wpa_supplicant/src/ap/wpa_auth_ie.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wpa_common.c.obj) <- idf/components/wpa_supplicant/src/common/wpa_common.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wpa_ie.c.obj) <- idf/components/wpa_supplicant/src/rsn_supp/wpa_ie.c
+placed build/esp-idf/wpa_supplicant/libwpa_supplicant.a(wpabuf.c.obj) <- idf/components/wpa_supplicant/src/utils/wpabuf.c
+placed build/esp-idf/xtensa/libxtensa.a(xtensa_context.S.obj) <- idf/components/xtensa/xtensa_context.S
+placed build/esp-idf/xtensa/libxtensa.a(xtensa_intr.c.obj) <- idf/components/xtensa/xtensa_intr.c
+placed build/esp-idf/xtensa/libxtensa.a(xtensa_intr_asm.S.obj) <- idf/components/xtensa/xtensa_intr_asm.S
+placed build/esp-idf/xtensa/libxtensa.a(xtensa_vectors.S.obj) <- idf/components/xtensa/xtensa_vectors.S
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(aes.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(arch_main.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ble_util_buf.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(bt_rw_v9.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(coex_schm.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(emi.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(flash.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(hci.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(hci_msg.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(hci_tl.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(hl_itf.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(intc.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ip_funcs.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ke_msg.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(ke_task.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_chmap_upd.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_con_upd.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_dl_upd.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_encrypt.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_hci.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_le_ping.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_llcp.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llc_phy_upd.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_adv.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_con.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_init.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_per_adv.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_scan.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_sync.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(lld_test.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llm.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llm_adv.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llm_hci.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llm_init.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(llm_scan.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(modules_funcs.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(nvds.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(osi.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(plf_funcs.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rf_coexist.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rf_coexist_hook.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rf_espressif.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rf_txpwr.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rwble.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rwip.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(rwip_driver.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(sch_arb.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(sch_plan.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(sch_prog.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(sdk_config.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(task.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(vhci.o)
+placed idf/components/bt/controller/lib_esp32c3_family/esp32s3/libbtdm_app.a(vshci_task.o)
+placed idf/components/esp_coex/lib/esp32s3/libcoexist.a(coexist_api.o)
+placed idf/components/esp_coex/lib/esp32s3/libcoexist.a(coexist_core.o)
+placed idf/components/esp_coex/lib/esp32s3/libcoexist.a(coexist_dbg.o)
+placed idf/components/esp_coex/lib/esp32s3/libcoexist.a(coexist_param.o)
+placed idf/components/esp_coex/lib/esp32s3/libcoexist.a(coexist_scheme.o)
+placed idf/components/esp_phy/lib/esp32s3/libbtbb.a(bt_bb_v2.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_analog_cal.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_api.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_basic.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_debug.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_feature.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_hw_freq.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_i2c.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_init.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_pbus.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_pwdet.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_reg.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_rfpll.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_rx_cal.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_rx_gain.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_track.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_tsens.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_tx_cal.o)
+placed idf/components/esp_phy/lib/esp32s3/libphy.a(phy_tx_gain.o)
+placed idf/components/esp_wifi/lib/esp32s3/libcore.a(misc_nvs.o)
+placed idf/components/esp_wifi/lib/esp32s3/libespnow.a(manatick.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_action.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_action_vendor.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_api.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_crypto.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_crypto_ccmp.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_crypto_gcmp.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_crypto_sms4.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_crypto_tkip.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_crypto_wep.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_debug.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_ets.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_ftm.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_hostap.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_ht.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_ie_vendor.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_input.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_ioctl.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_mesh_quick.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_nvs.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_output.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_phy.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_power.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_proto.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_regdomain.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_rfid.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_scan.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_sta.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_supplicant.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(ieee80211_timer.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(wl_chm.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(wl_cnx.o)
+placed idf/components/esp_wifi/lib/esp32s3/libnet80211.a(wl_offchan.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(esf_buf.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_ampdu.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_coex.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_crypto.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_mac.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_mac_rx.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_mac_tx.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_sniffer.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(hal_tsf.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(if_hwctrl.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(lmac.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(pm.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(pm_beacon_offset.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(pm_coex.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(pp.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(pp_debug.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(pp_timer.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(rate_control.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(trc.o)
+placed idf/components/esp_wifi/lib/esp32s3/libpp.a(wdev.o)
+placed idf/components/xtensa/esp32s3/libxt_hal.a(interrupts--intlevel.o)
+placed idf/components/xtensa/esp32s3/libxt_hal.a(state_asm--restore_extra_nw.o)
+placed idf/components/xtensa/esp32s3/libxt_hal.a(state_asm--save_extra_nw.o)
+placed idf/components/xtensa/esp32s3/libxt_hal.a(windowspill_asm.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-asprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-clearerr.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-ctype_.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-dtoa.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-environ.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-envlock.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-errno.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fclose.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fflush.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fgetc.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-findfp.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-flags.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fopen.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fread.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fseek.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fseeko.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-ftell.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-ftello.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fvwrite.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fwalk.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-fwrite.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-gdtoa-gethex.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-gdtoa-hexnan.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-getenv_r.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-gettzinfo.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-gmtime.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-gmtime_r.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-impure.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-iswspace.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-iswspace_l.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-lcltime_r.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-locale.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-localeconv.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-makebuf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-mbrtowc.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-mbtowc_r.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-month_lengths.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-mprec.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-printf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-puts.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-reent.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-refill.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-remove.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-rewind.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-rget.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sccl.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-setenv.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-setenv_r.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-siscanf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-snprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sscanf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-stdio.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strerror.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strtod.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strtol.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strtoll.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strtoul.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-strtoull.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-svfiprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-svfiscanf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-svfprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-svfscanf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sysclose.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sysfcntl.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sysgettod.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sysopen.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-sysread.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-syswrite.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-time.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-tzcalc_limits.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-tzlock.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-tzset.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-tzset_r.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-tzvars.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-u_strerr.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-ungetc.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-vasprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-vfiprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-vfprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-vprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-vsnprintf.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-wctomb_r.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libc_a-wsetup.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libm_a-s_frexp.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libm_a-s_nan.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libc.a(libm_a-sf_nan.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(bad_alloc.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(class_type_info.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(del_op.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(del_ops.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(del_opv.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(eh_catch.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(eh_exception.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(eh_globals.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(eh_term_handler.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(eh_terminate.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(new_handler.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(new_op.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(new_opnt.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(new_opv.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(new_opvnt.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(si_class_type_info.o)
+placed toolchain/xtensa-esp-elf/lib/esp32s3/no-rtti/libstdc++.a(tinfo.o)

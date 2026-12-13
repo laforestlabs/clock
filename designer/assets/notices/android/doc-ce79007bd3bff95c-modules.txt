@@ -1,0 +1,11 @@
+com.google.android.gms:play-services-base:18.3.0
+  Android-SDK — https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-base/18.3.0/play-services-base-18.3.0.pom
+
+com.google.android.gms:play-services-basement:18.3.0
+  Android-SDK — https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-basement/18.3.0/play-services-basement-18.3.0.pom
+
+com.google.android.gms:play-services-location:21.2.0
+  Android-SDK — https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-location/21.2.0/play-services-location-21.2.0.pom
+
+com.google.android.gms:play-services-tasks:18.1.0
+  Android-SDK — https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-tasks/18.1.0/play-services-tasks-18.1.0.pom

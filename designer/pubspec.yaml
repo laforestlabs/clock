@@ -65,3 +65,6 @@ flutter:
     # (wired in via tool/firmware_bundle.gradle); the app reads its version
     # from the image itself, so the bundle cannot drift from what it ships.
     - assets/firmware/
+    # Local, flat catalogues: individual documents are opened on demand.
+    - assets/notices/android/
+    - assets/notices/firmware/
