@@ -334,10 +334,8 @@ esp_err_t mirror_config_init(void)
 
     nvs_close(h);
 
-    ESP_LOGI(TAG, "id %s, tz \"%s\", lat %s, lon %s, place \"%s\", brightness %d, "
-             "clock %s, temp %c, flip180 %s",
-             s_device_id, s_tz, s_lat, s_lon, s_place, s_brightness,
-             s_clock_12h ? "12h" : "24h", s_temp_unit,
+    ESP_LOGI(TAG, "display settings loaded: brightness %d, clock %s, temp %c, flip180 %s",
+             s_brightness, s_clock_12h ? "12h" : "24h", s_temp_unit,
              s_flip180 ? "on" : "off");
     return ESP_OK;
 }
@@ -916,17 +914,16 @@ esp_err_t mirror_config_apply_json(const char *json, size_t len,
     unlock();
 
     if (name_changed) {
-        ESP_LOGI(TAG, "device is now advertised as \"%s\"",
-                 mirror_config_device_name());
+        ESP_LOGI(TAG, "device name updated");
     }
 
     if (tz_changed) {
-        ESP_LOGI(TAG, "timezone %s -> %s", mirror_config_timezone(), new_tz);
+        ESP_LOGI(TAG, "timezone updated");
         setenv("TZ", new_tz, 1);
         tzset();
     }
     if (lat_changed || lon_changed || place_changed) {
-        ESP_LOGI(TAG, "weather now at %s, %s (\"%s\")", s_lat, s_lon, s_place);
+        ESP_LOGI(TAG, "weather location updated; refreshing providers");
         providers_refresh_now();
     }
     if (have_brightness) {
@@ -947,9 +944,7 @@ esp_err_t mirror_config_apply_json(const char *json, size_t len,
     }
 
     if (route_from_changed || route_to_changed || traffic_key_changed) {
-        ESP_LOGI(TAG, "commute route now %s -> %s (\"%s\")%s",
-                 s_route_from, s_route_to, s_route_label,
-                 s_traffic_key[0] ? "" : ", no key stored");
+        ESP_LOGI(TAG, "commute settings updated; refreshing providers");
         /* The old reading belongs to the old route, so it goes before the new
          * one is fetched: showing the previous route's travel time as this
          * one's is exactly the sort of confident lie the model is built to
@@ -957,7 +952,7 @@ esp_err_t mirror_config_apply_json(const char *json, size_t len,
         traffic_invalidate();
         providers_refresh_now();
     } else if (route_label_changed) {
-        ESP_LOGI(TAG, "commute label set to \"%s\"", s_route_label);
+        ESP_LOGI(TAG, "commute label updated");
     }
 
     return ESP_OK;

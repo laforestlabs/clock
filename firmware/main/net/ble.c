@@ -18,12 +18,11 @@
  * receive ring (see ota.c's ring_alloc), but everything else on the board
  * competes for that block, and the figures are the only way to watch it.
  *
- * Trust model: up to two connections, no pairing or security, same as the
- * open setup portal. It is a home device on a home network. Two links exist
- * because a two-player game is one phone per player; the controller is
- * configured for exactly that many (CONFIG_BT_NIMBLE_MAX_CONNECTIONS), so a
- * third central is refused and cannot reach the mirror's config, WiFi or OTA
- * surface while both seats are taken.
+ * Each owner is an immutable, physically approved 128-bit authenticated SC
+ * bond. A controller handle is not an identity. Every operation resolves it
+ * to an enrolled owner, and asynchronous replies/work also carry a lease
+ * unique to this connection. Neither private status nor an OTA session may
+ * cross to another owner on disconnect or controller-handle reuse.
  *
  * Commits (the actual NVS/SPIFFS writes, tzset, provider refreshes) run on a
  * dedicated "ble_commit" task with its own 8KB stack, not on the BLE host
@@ -34,9 +33,8 @@
  *
  * UUIDs are 128-bit, base 5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a01, with the
  * characteristic suffixes ...02 (cmd), ...03 (data), ...04 (status), ...05
- * (game_in, the gamepad input channel). NimBLE stores 128-bit UUIDs with
- * the canonical string reversed, so the value arrays below are that
- * reversed form.
+ * (gamepad input) and ...06 (encrypted owner credential read).
+ * NimBLE stores each UUID in reverse canonical order.
  */
 #include "ble.h"
 
@@ -50,9 +48,11 @@
 #include "esp_bt.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "game_registry.h"
@@ -61,10 +61,14 @@
 #include "host/ble_gatt.h"
 #include "host/ble_hs.h"
 #include "host/ble_hs_adv.h"
+#include "host/ble_sm.h"
 #include "host/util/util.h"
 #include "layout_store.h"
 #include "mirror/mirror.h"
-#include "net/api_server.h"
+#include "mbedtls/platform_util.h"
+#include "net/owner_bonds.h"
+#include "net/owner_identity.h"
+#include "net/owner_panel.h"
 #include "net/ota.h"
 #include "net/provision.h"
 #include "net/wifi.h"
@@ -81,7 +85,7 @@ static const char *TAG = "ble";
 
 /* ------------------------------------------------------------- UUIDs */
 
-/* Tail shared by all five UUIDs: base 5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a01
+/* Tail shared by the mirror UUIDs: base 5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a01
  * with the first byte (value[0], the last canonical octet) varying per
  * characteristic. */
 #define UUID_TAIL \
@@ -93,6 +97,7 @@ static const ble_uuid128_t s_chr_cmd     = BLE_UUID128_INIT(0x02, UUID_TAIL);
 static const ble_uuid128_t s_chr_data    = BLE_UUID128_INIT(0x03, UUID_TAIL);
 static const ble_uuid128_t s_chr_status  = BLE_UUID128_INIT(0x04, UUID_TAIL);
 static const ble_uuid128_t s_chr_game_in = BLE_UUID128_INIT(0x05, UUID_TAIL);
+static const ble_uuid128_t s_chr_owner   = BLE_UUID128_INIT(0x06, UUID_TAIL);
 
 /* ------------------------------------------------------------ limits */
 
@@ -113,7 +118,8 @@ static const ble_uuid128_t s_chr_game_in = BLE_UUID128_INIT(0x05, UUID_TAIL);
 /* Simultaneous links. This must match CONFIG_BT_NIMBLE_MAX_CONNECTIONS in
  * sdkconfig.defaults - raise both together. The controller refuses a third
  * central at that limit, so this table can never overflow. */
-#define MAX_CONNS        2
+#define MAX_CONNS OWNER_LIMIT
+_Static_assert(CONFIG_BT_NIMBLE_MAX_CONNECTIONS == MAX_CONNS, "two owner links");
 
 /* The display transfer carries a two-member mode object, and the LAN endpoint
  * caps the same document at 64 bytes, so a "begin display" larger than this is
@@ -145,23 +151,61 @@ typedef struct {
 } transfer_t;
 
 static transfer_t      s_xfer;
+/* Serializes authorization, queued mutations, game drains and link teardown.
+ * Recursive because synchronous command handlers also use this lock. All
+ * GAP/GATT lifecycle and actual radio notifications run on the host task. */
 static SemaphoreHandle_t s_lock;
-static SemaphoreHandle_t s_status_lock;
 static char            s_dev_name[MAX_DEV_NAME];
-static char            s_last_status[MAX_STATUS_LEN];
-static size_t          s_last_status_len;
 static uint16_t        s_status_handle;
-/* Connected links, in connect order. Guarded by s_lock. */
-static uint16_t        s_conns[MAX_CONNS];
-static int             s_conn_count;
 static uint8_t         s_adv_addr_type;
-/* Set by the "wifi scan" command and cleared when the results are streamed,
- * so scan-done notifications from the portal's own scans do not emit an
- * unsolicited network list. Guarded by s_lock. */
-static bool s_wifi_scan_awaiting = false;
-/* The link that asked for that scan: the portal's results belong to it alone,
- * since the other phone never asked. Guarded by s_lock. */
-static uint16_t s_wifi_scan_conn = BLE_HS_CONN_HANDLE_NONE;
+typedef struct {
+    uint64_t lease;                  /* zero means unused */
+    uint16_t handle;
+    bool fresh, read_owner, active, subscribed;
+    size_t status_len;
+    char status[MAX_STATUS_LEN];     /* only this lease's replies */
+} owner_link_t;
+static owner_link_t s_links[MAX_CONNS]; /* indexed by durable owner slot */
+/* A PASSKEY exchange cannot be mistaken for restoring an old LTK, even if
+ * its peer supplies a different identity address during key distribution.
+ * Forget all radio admission state on the actual disconnect, not a timeout. */
+typedef struct {
+    bool used, refused, pairing;
+    uint16_t handle;
+    int restore_slot; /* discovery hint only, never authority */
+    int64_t deadline; /* unencrypted connection cannot squat on a seat */
+} radio_link_t;
+static radio_link_t s_radio[MAX_CONNS];
+
+static radio_link_t *radio_link(uint16_t handle)
+{
+    for (int i = 0; i < MAX_CONNS; i++)
+        if (s_radio[i].used && s_radio[i].handle == handle) return &s_radio[i];
+    return NULL;
+}
+static uint64_t s_next_lease;
+static unsigned s_game_draining;
+static int s_ota_owner = -1;         /* survives a disconnect for authenticated resume */
+static uint16_t s_scan_slot;
+static uint64_t s_scan_lease;        /* keep reservation until THIS scan completes */
+static uint16_t s_wifi_slot;
+static uint64_t s_wifi_lease; /* sole in-flight credential attempt incl. its watchdog */
+static TaskHandle_t s_host_task;
+static struct ble_npl_event s_status_event, s_scan_event, s_physical_event, s_reset_event;
+static struct ble_npl_callout s_auth_timeout;
+static portMUX_TYPE s_button_mux = portMUX_INITIALIZER_UNLOCKED;
+static owner_action_t s_button_action;
+static int64_t s_button_at;
+static bool s_reset_ok;
+static uint16_t s_reset_slot;
+static uint64_t s_reset_lease;
+typedef struct {
+    uint64_t lease[MAX_CONNS];
+    char text[MAX_STATUS_LEN];
+} status_msg_t;
+static QueueHandle_t s_status_q;
+static bool s_status_scheduled, s_status_wake;
+static unsigned s_lock_depth;
 
 
 /*
@@ -185,50 +229,46 @@ typedef struct {
     /* The link that queued the job: its status line ("commit ok ...",
      * "factory reset ok", an error) goes back to it and nowhere else. */
     uint16_t        conn;
+    uint64_t        lease;
 } commit_job_t;
 
 static QueueHandle_t s_commit_q;
 
 static int gap_event_cb(struct ble_gap_event *event, void *arg);
 
-static void lock(void)   { xSemaphoreTake(s_lock, portMAX_DELAY); }
-static void unlock(void) { xSemaphoreGive(s_lock); }
-
-/*
- * The link table. Callers hold s_lock: the BLE host task adds and removes
- * links in the GAP callback while the render and commit tasks broadcast
- * status lines, so the table is only ever touched under it.
- */
-static bool conn_has(uint16_t conn)
+static void lock(void)
 {
-    for (int i = 0; i < s_conn_count; i++) {
-        if (s_conns[i] == conn) return true;
-    }
-    return false;
+    xSemaphoreTakeRecursive(s_lock, portMAX_DELAY);
+    s_lock_depth++;
 }
 
-static int conn_count(void)
+static void unlock(void)
 {
-    return s_conn_count;
+    /* NPL may block on a full host event queue. Only post after releasing
+     * even the outer lifetime lock: the host may be waiting for it. */
+    const bool wake = --s_lock_depth == 0 && s_status_wake;
+    if (wake) s_status_wake = false;
+    xSemaphoreGiveRecursive(s_lock);
+    if (wake) ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_status_event);
 }
 
-static void conn_add(uint16_t conn)
+/* All callers hold s_lock. Never authorize by the identity address alone:
+ * the current cipher, MITM status, persisted bond and current lease must all
+ * match, including after encrypted state changes on an existing handle. */
+static int access_slot(uint16_t handle, bool require_owner_read)
 {
-    /* The controller refuses a third central (MAX_CONNS), so this cannot
-     * overflow; the guard is defensive. */
-    if (conn_count() >= MAX_CONNS || conn_has(conn)) return;
-    s_conns[s_conn_count++] = conn;
+    struct ble_gap_conn_desc d;
+    if (ble_gap_conn_find(handle, &d) != 0) return -1;
+    const int i = owner_bonds_live(&d);
+    if (i < 0 || !s_links[i].lease || s_links[i].handle != handle ||
+        (require_owner_read && !s_links[i].read_owner)) return -1;
+    return i;
 }
 
-static void conn_remove(uint16_t conn)
+static bool live_lease(uint16_t slot, uint64_t lease)
 {
-    for (int i = 0; i < s_conn_count; i++) {
-        if (s_conns[i] == conn) {
-            /* Order carries no meaning, so the last link fills the gap. */
-            s_conns[i] = s_conns[--s_conn_count];
-            return;
-        }
-    }
+    return slot < MAX_CONNS && lease && s_links[slot].lease == lease &&
+           access_slot(s_links[slot].handle, true) == slot;
 }
 
 static void advertise(void);
@@ -242,6 +282,7 @@ static bool transfer_open_locked(void)
 static void transfer_clear_locked(void)
 {
     if (s_xfer.buf != NULL) {
+        mbedtls_platform_zeroize(s_xfer.buf, s_xfer.received);
         heap_caps_free(s_xfer.buf);
         s_xfer.buf = NULL;
     }
@@ -251,74 +292,61 @@ static void transfer_clear_locked(void)
     s_xfer.conn = BLE_HS_CONN_HANDLE_NONE;
 }
 
-/* Frees any staging buffer. Called on abort, commit, and disconnect. */
-static void transfer_reset(void)
-{
-    lock();
-    transfer_clear_locked();
-    unlock();
-}
 
-static void *alloc_payload_buffer(void)
+static void *alloc_payload_buffer(size_t len)
 {
-    void *p = heap_caps_malloc(MAX_PAYLOAD, MALLOC_CAP_SPIRAM);
-    if (p == NULL) p = heap_caps_malloc(MAX_PAYLOAD, MALLOC_CAP_INTERNAL);
-    return p;
+    void *p = heap_caps_malloc(len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : heap_caps_malloc(len, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 }
 
 /* ------------------------------------------------------------ status */
 
-/*
- * Format one status line into the shared read-back cache and notify it.
- * `all` sends it to every connected link; otherwise `conn` is the one link
- * that gets it, and a handle that is gone by now - or was never in the link
- * table, BLE_HS_CONN_HANDLE_NONE included - simply notifies nobody. The line
- * lands in the cache either way, so a client that reads the characteristic
- * instead of listening sees the newest answer.
- */
-static void send_status_v(bool all, uint16_t conn, const char *fmt, va_list ap)
+/* Host task only. Custom NimBLE notifications do not check the CCCD. Check
+ * subscription AND authenticated identity at delivery, not just enqueue.
+ * No shared last-status cache: even an enrolled second owner must not read
+ * someone else's missed reply. */
+static void deliver_status(const status_msg_t *msg)
 {
-    /*
-     * Serialized: the host task, the commit task and the render task all
-     * write the shared status buffer and notify from it. No caller holds
-     * s_status_lock, and no caller of this runs under s_lock, so taking the
-     * two locks here (in this order) cannot deadlock.
-     */
-    xSemaphoreTake(s_status_lock, portMAX_DELAY);
-    const int len = vsnprintf(s_last_status, sizeof(s_last_status), fmt, ap);
-    if (len < 0) {
-        xSemaphoreGive(s_status_lock);
-        return;
+    const size_t n = strlen(msg->text);
+    for (int i = 0; i < MAX_CONNS; i++) {
+        if (!live_lease(i, msg->lease[i]) || !s_links[i].active) continue;
+        owner_link_t *l = &s_links[i];
+        memcpy(l->status, msg->text, n + 1);
+        l->status_len = n;
+        if (!l->subscribed) continue;
+        struct os_mbuf *om = ble_hs_mbuf_from_flat(msg->text, n);
+        if (om) ble_gatts_notify_custom(l->handle, s_status_handle, om);
     }
-    s_last_status_len = (size_t)len;
-    if (s_last_status_len >= sizeof(s_last_status)) {
-        s_last_status_len = sizeof(s_last_status) - 1;
-    }
+}
 
-    /* Snapshot the targets under s_lock, then notify with it released: the
-     * notify can block on the stack, and the link table must stay available
-     * to the GAP callback that maintains it. */
-    uint16_t targets[MAX_CONNS];
-    int n = 0;
+static void flush_status(struct ble_npl_event *event)
+{
+    (void)event;
+    status_msg_t msg;
     lock();
-    if (all) {
-        for (int i = 0; i < s_conn_count; i++) targets[n++] = s_conns[i];
-    } else if (conn_has(conn)) {
-        targets[n++] = conn;
-    }
+    while (xQueueReceive(s_status_q, &msg, 0) == pdTRUE) deliver_status(&msg);
+    s_status_scheduled = false;
     unlock();
+}
 
-    for (int i = 0; i < n; i++) {
-        struct os_mbuf *om = ble_hs_mbuf_from_flat(s_last_status,
-                                                   s_last_status_len);
-        if (om != NULL) {
-            /* Consumed by the stack regardless of the outcome. Notifications
-             * only reach the client once it has subscribed (CCCD); until
-             * then the READ path returns the same buffer. */
-            ble_gatts_notify_custom(targets[i], s_status_handle, om);
+static void send_status_v(bool all, uint16_t slot, const char *fmt, va_list ap)
+{
+    lock();
+    status_msg_t msg = {0};
+    bool any = false;
+    for (int i = 0; i < MAX_CONNS; i++) {
+        if (!s_links[i].active || (all ? (s_game_draining & (1u << i)) : slot != i)) continue;
+        msg.lease[i] = s_links[i].lease;
+        any = true;
+    }
+    if (any && vsnprintf(msg.text, sizeof(msg.text), fmt, ap) >= 0) {
+        if (xTaskGetCurrentTaskHandle() == s_host_task) deliver_status(&msg);
+        else if (xQueueSend(s_status_q, &msg, 0) == pdTRUE && !s_status_scheduled) {
+            s_status_scheduled = true;
+            s_status_wake = true;
         }
     }
-    xSemaphoreGive(s_status_lock);
+    unlock();
 }
 
 /* A command's reply goes to the link that asked, and to nobody else. */
@@ -330,7 +358,7 @@ static void send_status_to(uint16_t conn, const char *fmt, ...)
     va_end(ap);
 }
 
-/* A state change goes to every link. */
+/* A game state change goes to every active owner except a just-dropped seat. */
 static void send_status_all(const char *fmt, ...)
 {
     va_list ap;
@@ -339,9 +367,8 @@ static void send_status_all(const char *fmt, ...)
     va_end(ap);
 }
 
-/* Public one-line wrappers for the game runner and the provisioning
- * callbacks: they reply from the render task and the event-loop task. The %s
- * keeps the line verbatim (a label could contain a %). */
+/* The game runner replies from the render task. The %s keeps its line
+ * verbatim (a label could contain a %). */
 void ble_send_status_line(const char *line)
 {
     send_status_all("%s", line);
@@ -350,6 +377,18 @@ void ble_send_status_line(const char *line)
 void ble_send_status_line_to(uint16_t conn, const char *line)
 {
     send_status_to(conn, "%s", line);
+}
+
+bool ble_game_service(void)
+{
+    /* Gamekit uses compact seat keys. Never let a reconnected lease use the
+     * same owner's seat until its predecessor's non-droppable link loss,
+     * commands and inputs have been drained under this same lifetime lock. */
+    lock();
+    bool active = game_runner_service();
+    s_game_draining = 0;
+    unlock();
+    return active;
 }
 
 static void json_escape(char *out, size_t outsz, const char *in)
@@ -497,12 +536,16 @@ static void cmd_begin_firmware(uint16_t conn, int len, int offset)
         send_status_to(conn, "begin error bad offset");
         return;
     }
-    lock();
     /* One transfer at a time, owned by the link that opened it: another
      * phone's begin is refused even for the offset > 0 OTA resume, so a
      * second phone can never append into the first phone's image. */
-    if (transfer_open_locked() && (offset == 0 || s_xfer.conn != conn)) {
-        unlock();
+    if (transfer_open_locked() &&
+        (!offset || s_xfer.kind != TRANSFER_FIRMWARE || s_xfer.conn != conn)) {
+        send_status_to(conn, "begin error busy");
+        return;
+    }
+    if ((offset && (s_ota_owner != conn || !ota_session_active())) ||
+        (ota_session_active() && s_ota_owner != conn)) {
         send_status_to(conn, "begin error busy");
         return;
     }
@@ -516,13 +559,13 @@ static void cmd_begin_firmware(uint16_t conn, int len, int offset)
      * begin the writer is free, so the entry lands first and the pair reads
      * BEGIN, then OK or FAIL. */
     if (offset == 0) {
+        if (ota_session_active()) ota_session_abort();
         /* A new session, not a resume: paired with the OTA_OK at commit, this
          * is what makes the netlog read as an update timeline. */
         netlog_record(NETLOG_EVT_OTA_BEGIN, 0, 0);
     }
     const esp_err_t err = ota_session_begin((size_t)len, (size_t)offset);
     if (err != ESP_OK) {
-        unlock();
         send_status_to(conn, "begin error %s",
                              err == ESP_ERR_INVALID_ARG
                                  ? (offset > 0 ? "bad offset" : "too large")
@@ -539,8 +582,8 @@ static void cmd_begin_firmware(uint16_t conn, int len, int offset)
     s_xfer.kind = TRANSFER_FIRMWARE;
     s_xfer.declared = (size_t)len;
     s_xfer.received = (size_t)offset;
+    s_ota_owner = conn;
     s_xfer.conn = conn;
-    unlock();
     ESP_LOGI(TAG, "begin firmware, %d bytes at offset %d", len, offset);
     send_status_to(conn, "begin ok");
 }
@@ -569,15 +612,12 @@ static void cmd_begin(uint16_t conn, const char *arg)
         send_status_to(conn, "begin error too large");
         return;
     }
-    lock();
     if (transfer_open_locked()) {
-        unlock();
         send_status_to(conn, "begin error busy");
         return;
     }
-    s_xfer.buf = alloc_payload_buffer();
+    s_xfer.buf = alloc_payload_buffer((size_t)len);
     if (s_xfer.buf == NULL) {
-        unlock();
         send_status_to(conn, "begin error out of memory");
         return;
     }
@@ -585,16 +625,12 @@ static void cmd_begin(uint16_t conn, const char *arg)
     s_xfer.declared = (size_t)len;
     s_xfer.received = 0;
     s_xfer.conn = conn;
-    unlock();
-    ESP_LOGI(TAG, "begin %s, %d bytes", kind, len);
     send_status_to(conn, "begin ok");
 }
 
 static void cmd_commit(uint16_t conn)
 {
-    lock();
     if (!transfer_open_locked()) {
-        unlock();
         send_status_to(conn, "commit error no transfer");
         return;
     }
@@ -602,23 +638,22 @@ static void cmd_commit(uint16_t conn)
      * commit is refused with the same wording a begin gets for the same
      * reason: the mirror is already busy with someone else's payload. */
     if (s_xfer.conn != conn) {
-        unlock();
         send_status_to(conn, "begin error busy");
         return;
     }
     if (s_xfer.kind == TRANSFER_FIRMWARE) {
-        unlock();
         const esp_err_t err = ota_session_finish();
+        s_ota_owner = -1;
         if (err != ESP_OK) {
             /* ota_session_finish aborted the session, so the slot has to be
              * released here as well: otherwise the next begin is answered
              * "busy" and the phone cannot retry the image at all. */
-            transfer_reset();
+            transfer_clear_locked();
             send_status_to(conn, "ota error %s", err == ESP_ERR_INVALID_STATE
                                                      ? "incomplete" : "rejected");
             return;
         }
-        transfer_reset();
+        transfer_clear_locked();
         netlog_record(NETLOG_EVT_OTA_OK, 0, 0);
         send_status_to(conn, "ota ok");
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -627,7 +662,6 @@ static void cmd_commit(uint16_t conn)
     }
     if (s_xfer.received != s_xfer.declared) {
         transfer_clear_locked();
-        unlock();
         send_status_to(conn, "commit error length mismatch");
         return;
     }
@@ -635,178 +669,103 @@ static void cmd_commit(uint16_t conn)
     char *buf = s_xfer.buf;
     const size_t len = s_xfer.received;
     s_xfer.buf = NULL;
-    s_xfer.kind = TRANSFER_NONE;
-    s_xfer.declared = 0;
-    s_xfer.received = 0;
-    s_xfer.conn = BLE_HS_CONN_HANDLE_NONE;
-    unlock();
-    if (s_commit_q == NULL) {
-        send_status_to(conn, "commit error busy");
-        heap_caps_free((void *)buf);
-        return;
-    }
+    transfer_clear_locked();
     const commit_job_t job = { .kind = kind, .buf = buf, .len = len,
-                               .conn = conn };
+                               .conn = conn, .lease = s_links[conn].lease };
     if (xQueueSend(s_commit_q, &job, 0) != pdTRUE) {
         send_status_to(conn, "commit error busy");
+        mbedtls_platform_zeroize(buf, len);
         heap_caps_free((void *)buf);
         return;
     }
-    ESP_LOGI(TAG, "commit queued, %u bytes", (unsigned)len);
 }
 
-/*
- * The commit worker. NVS/SPIFFS writes, tzset, provider refreshes and the
- * layout re-parse together need more stack than the BLE host task has, and
- * blocking the host task on a flash write would stall the link, so commits
- * arrive detached here through s_commit_q and the task owns them. Status
- * lines go back over the same notification as always, to the link that
- * queued the job, so the phone sees no difference from a synchronous commit.
- * A disconnect while a commit is queued does not cancel it: the payload is
- * already detached, and send_status_to simply no-ops once that link is gone.
- */
+/* Runs under the lease lock. Teardown/revocation cannot substitute a new
+ * owner between checking the saved lease and applying the staged mutation. */
+static void commit_payload(commit_job_t job)
+{
+    if (job.kind == TRANSFER_LAYOUT) {
+        ml_diag diag;
+        ml_diag_reset(&diag);
+        if (layout_store_apply(job.buf, job.len, &diag) != ESP_OK) {
+            send_status_to(job.conn, "commit error %s", diag.count ? diag.msg[0] : "layout rejected");
+            return;
+        }
+        /* Count this payload, not a concurrent LAN push's live layout. */
+        ml_layout *parsed = heap_caps_malloc(sizeof(*parsed), MALLOC_CAP_SPIRAM);
+        int count = 0;
+        if (parsed) {
+            ml_diag_reset(&diag);
+            if (ml_layout_parse(job.buf, job.len, parsed, &diag)) count = parsed->count;
+            heap_caps_free(parsed);
+        }
+        send_status_to(job.conn, "commit ok %d widgets", count);
+        return;
+    }
+    char why[96];
+    esp_err_t err;
+    if (job.kind == TRANSFER_WIFI) {
+        if (s_wifi_lease) { send_status_to(job.conn, "commit error Wi-Fi attempt busy"); return; }
+        s_wifi_slot = job.conn;
+        s_wifi_lease = job.lease;
+        err = provision_apply_json(job.buf, job.len, why, sizeof(why));
+        if (err != ESP_OK) s_wifi_lease = 0;
+    }
+    else if (job.kind == TRANSFER_DISPLAY) err = display_store_apply_mode_json(job.buf, job.len, why, sizeof(why));
+    else err = mirror_config_apply_json(job.buf, job.len, why, sizeof(why));
+    if (err == ESP_OK) send_status_to(job.conn, "commit ok");
+    else send_status_to(job.conn, "commit error %s", why);
+}
+
 static void commit_task(void *arg)
 {
     (void)arg;
     for (;;) {
         commit_job_t job;
-        if (xQueueReceive(s_commit_q, &job, portMAX_DELAY) != pdTRUE) {
-            continue;
-        }
-
+        if (xQueueReceive(s_commit_q, &job, portMAX_DELAY) != pdTRUE) continue;
+        lock();
         if (job.kind == TRANSFER_RESET) {
-            /* Factory reset: erase everything the owner set and reboot.
-             * Runs here, not on the host task: it touches SPIFFS and NVS,
-             * and only this task has the stack for it. Order is defensive:
-             * remove the stored layout file first, so a failure leaves
-             * every other byte untouched and the phone can simply retry;
-             * then the stored picture and its display state, which the
-             * config erase below does not cover; then stop the WiFi retries
-             * and blank the driver's own saved station config; then erase
-             * the NVS namespace that holds the config, the credentials, and
-             * the station hint. The reset is complete the moment the chip
-             * comes back with no credentials, no stored layout and no
-             * stored picture: the setup portal opens and the panel draws
-             * the embedded layout. */
-            if (layout_store_clear() != ESP_OK) {
-                send_status_to(job.conn, "factory reset error stored layout could not be cleared");
-                continue;
-            }
-            /* The saved picture and its display state live outside the config
-             * namespace: a file per slot under /spiffs plus the "display" NVS
-             * namespace, so wiping the config below would leave them behind.
-             * Cleared before the credentials so a failure here is one the
-             * phone can retry with the picture still intact; what must never
-             * happen is the owner's picture reappearing after a reset. */
-            if (display_store_clear() != ESP_OK) {
-                send_status_to(job.conn, "factory reset error stored picture could not be cleared");
-                continue;
-            }
-            wifi_forget();
-            if (mirror_config_factory_reset() != ESP_OK) {
-                send_status_to(job.conn, "factory reset error config storage could not be erased");
-                continue;
-            }
-            send_status_to(job.conn, "factory reset ok");
-            /* Same notification flush as cmd_reboot: the chip is gone
-             * right after, taking the link with it. */
-            vTaskDelay(pdMS_TO_TICKS(300));
-            esp_restart();
-            continue;   /* unreachable: esp_restart does not return */
-        }
-
-        if (job.kind == TRANSFER_LAYOUT) {
-            ml_diag diag;
-            ml_diag_reset(&diag);
-            if (layout_store_apply(job.buf, job.len, &diag) == ESP_ERR_INVALID_ARG) {
-                const char *msg = diag.count > 0 ? diag.msg[0] : "layout rejected";
-                ESP_LOGW(TAG, "layout commit rejected: %s", msg);
-                send_status_to(job.conn, "commit error %s", msg);
-                heap_caps_free((void *)job.buf);
-                continue;
-            }
-            /* Re-parse just for the widget count the status line reports.
-             * ml_layout is ~6.6KB, so this lives on the heap. */
-            ml_layout *parsed = heap_caps_malloc(sizeof(ml_layout),
-                                                 MALLOC_CAP_SPIRAM);
-            int count = 0;
-            if (parsed != NULL) {
-                ml_diag count_diag;
-                ml_diag_reset(&count_diag);
-                if (ml_layout_parse(job.buf, job.len, parsed, &count_diag)) {
-                    count = parsed->count;
+            /* Unlike ordinary queued commits, this is durable reset intent,
+             * already accepted while its requesting owner was authenticated.
+             * Boot replays it after power loss; never acknowledge a partial wipe. */
+            if (owner_bonds_factory_pending()) {
+                s_reset_ok = layout_store_clear() == ESP_OK && display_store_clear() == ESP_OK;
+                if (s_reset_ok) {
+                    s_reset_ok = wifi_forget() == ESP_OK &&
+                                 mirror_config_factory_reset() == ESP_OK;
                 }
-                heap_caps_free(parsed);
-            }
-            send_status_to(job.conn, "commit ok %d widgets", count);
-        } else if (job.kind == TRANSFER_WIFI) {
-            char err[96];
-            if (provision_apply_json(job.buf, job.len, err, sizeof(err)) != ESP_OK) {
-                ESP_LOGW(TAG, "wifi commit rejected: %s", err);
-                send_status_to(job.conn, "commit error %s", err);
-                heap_caps_free((void *)job.buf);
+                unlock();
+                ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_reset_event);
                 continue;
             }
-            send_status_to(job.conn, "commit ok");
-        } else if (job.kind == TRANSFER_DISPLAY) {
-            /* The saved base display, committed here and not on the NimBLE
-             * host task: the state byte lands in NVS through flash_write_run.
-             * The parser is the one the LAN endpoint uses, so a mode the app
-             * sends over Bluetooth is accepted or refused with exactly the
-             * same message. A game running underneath is untouched — this
-             * changes what the panel returns to when the session ends. */
-            char err[96];
-            if (display_store_apply_mode_json(job.buf, job.len, err,
-                                              sizeof(err)) != ESP_OK) {
-                ESP_LOGW(TAG, "display commit rejected: %s", err);
-                send_status_to(job.conn, "commit error %s", err);
-                heap_caps_free((void *)job.buf);
-                continue;
-            }
-            send_status_to(job.conn, "commit ok");
-        } else {   /* TRANSFER_CONFIG */
-            char err[96];
-            if (mirror_config_apply_json(job.buf, job.len, err, sizeof(err)) != ESP_OK) {
-                ESP_LOGW(TAG, "config commit rejected: %s", err);
-                send_status_to(job.conn, "commit error %s", err);
-                heap_caps_free((void *)job.buf);
-                continue;
-            }
-            /* The commit may have renamed the mirror. The advertisement picks
-             * the new name up on its next restart (see advertise()); the mDNS
-             * TXT record is not rebuilt by anything, so it is refreshed here
-             * or a discovered device keeps its previous name for the rest of
-             * the boot. */
-            api_server_mdns_refresh_name();
-            send_status_to(job.conn, "commit ok");
+        } else {
+            if (live_lease(job.conn, job.lease)) commit_payload(job);
+            mbedtls_platform_zeroize(job.buf, job.len);
+            heap_caps_free(job.buf);
         }
-
-        ESP_LOGI(TAG, "committed %u bytes", (unsigned)job.len);
-        heap_caps_free((void *)job.buf);
+        unlock();
     }
 }
 
 static void cmd_abort(uint16_t conn)
 {
-    lock();
     /* Only the owner may abort. A link with nothing open still gets "abort
      * ok": there is no one else's transfer for it to have disturbed. */
     if (transfer_open_locked() && s_xfer.conn != conn) {
-        unlock();
         send_status_to(conn, "abort error busy");
         return;
     }
-    const bool firmware = s_xfer.kind == TRANSFER_FIRMWARE;
-    unlock();
-    transfer_reset();
-    if (firmware) ota_session_abort();
+    const bool firmware = s_xfer.kind == TRANSFER_FIRMWARE ||
+                          (!transfer_open_locked() && s_ota_owner == conn && ota_session_active());
+    transfer_clear_locked();
+    if (firmware) { ota_session_abort(); s_ota_owner = -1; }
     send_status_to(conn, "abort ok");
 }
 
 static void cmd_get_ota(uint16_t conn)
 {
-    const size_t total = ota_session_total();
-    send_status_to(conn, "ota %u %u %s", (unsigned)ota_session_written(),
+    const size_t total = s_ota_owner == conn ? ota_session_total() : 0;
+    send_status_to(conn, "ota %u %u %s", (unsigned)(total ? ota_session_written() : 0),
                          (unsigned)total, total == 0 ? "idle" : "active");
 }
 
@@ -833,7 +792,7 @@ static void cmd_get_latency(uint16_t conn)
 {
     struct ble_gap_conn_desc desc;
     uint32_t conn_itvl_ms = 0;
-    if (ble_gap_conn_find(conn, &desc) == 0) {
+    if (ble_gap_conn_find(s_links[conn].handle, &desc) == 0) {
         /* conn_itvl is in 1.25 ms units. */
         conn_itvl_ms = (uint32_t)desc.conn_itvl * 5u / 4u;
     }
@@ -889,25 +848,81 @@ static void cmd_reboot(uint16_t conn)
     esp_restart();
 }
 
-/* Factory reset: wipe every owner-set state (config, WiFi credentials,
- * stored layout) and reboot into the setup portal. The erasing runs on the
- * commit task; this only queues a buffer-less job. The caller gets no
- * immediate answer: "factory reset ok/error ..." arrives as the job's
- * status line, and the link dies with the reboot right after the ok. */
+static void queue_factory_wipe(void)
+{
+    const commit_job_t job = { .kind = TRANSFER_RESET };
+    /* Existing payload jobs lost permission when the journal was committed.
+     * They may be discarded to guarantee room for the irreversible reset. */
+    commit_job_t stale;
+    while (xQueueReceive(s_commit_q, &stale, 0) == pdTRUE) {
+        if (stale.buf) {
+            mbedtls_platform_zeroize(stale.buf, stale.len);
+            heap_caps_free(stale.buf);
+        }
+    }
+    xQueueSend(s_commit_q, &job, portMAX_DELAY);
+}
+
+static void report_factory_wipe(bool ok)
+{
+    /* Only the fixed result, even if the journal itself failed. Check the
+     * retained immutable bond, real cipher and ORIGINAL lease. No cached
+     * value, private payload or communication with a new session. */
+    owner_link_t *l = &s_links[s_reset_slot];
+    struct ble_gap_conn_desc d;
+    if (s_reset_lease && l->lease == s_reset_lease && l->subscribed &&
+        ble_gap_conn_find(l->handle, &d) == 0 && owner_bonds_reset_recipient(&d) == s_reset_slot) {
+        const char *line = ok ? "factory reset ok" : "factory reset error storage";
+        struct os_mbuf *om = ble_hs_mbuf_from_flat(line, strlen(line));
+        if (om) ble_gatts_notify_custom(l->handle, s_status_handle, om);
+    }
+    s_reset_lease = 0;
+}
+
+static void revoke(bool factory)
+{
+    owner_panel_show(OWNER_SCREEN_RESET, 0, INT64_MAX);
+    transfer_clear_locked();
+    if (s_ota_owner >= 0 && ota_session_active()) ota_session_abort();
+    s_ota_owner = -1;
+    for (int i = 0; i < MAX_CONNS; i++) {
+        if (s_links[i].active) {
+            game_runner_request_link_lost(i);
+            s_game_draining |= 1u << i;
+        }
+        s_links[i].active = false;
+        s_links[i].status_len = 0;
+    }
+    if (owner_bonds_revoke(factory) != ESP_OK) {
+        /* Neither an error nor a half-complete transaction is success. Keep
+         * both transports locked; another 10 s release can retry. */
+        if (factory) report_factory_wipe(false);
+        owner_panel_show(OWNER_SCREEN_ERROR, 0, INT64_MAX);
+        return;
+    }
+    if (owner_bonds_factory_pending()) queue_factory_wipe();
+    else esp_restart();
+}
+
 static void cmd_factory_reset(uint16_t conn)
 {
-    if (s_commit_q == NULL) {
-        /* ble_commit_init() failing at boot is the only way to get here. */
-        send_status_to(conn, "factory reset error busy");
-        return;
+    s_reset_slot = conn;
+    s_reset_lease = s_links[conn].lease;
+    revoke(true);
+}
+
+static void finish_factory_wipe(struct ble_npl_event *event)
+{
+    (void)event;
+    lock();
+    if (s_reset_ok) s_reset_ok = owner_bonds_factory_finished() == ESP_OK;
+    report_factory_wipe(s_reset_ok);
+    if (s_reset_ok) {
+        vTaskDelay(pdMS_TO_TICKS(300));
+        esp_restart();
     }
-    const commit_job_t job = { .kind = TRANSFER_RESET, .buf = NULL, .len = 0,
-                               .conn = conn };
-    if (xQueueSend(s_commit_q, &job, 0) != pdTRUE) {
-        send_status_to(conn, "factory reset error busy");
-        return;
-    }
-    ESP_LOGW(TAG, "factory reset queued");
+    owner_panel_show(OWNER_SCREEN_ERROR, 0, INT64_MAX);
+    unlock();
 }
 
 static void cmd_get_wifi(uint16_t conn)
@@ -923,16 +938,11 @@ static void cmd_get_wifi(uint16_t conn)
 
 static void cmd_wifi_scan(uint16_t conn)
 {
-    lock();
-    s_wifi_scan_awaiting = true;
-    s_wifi_scan_conn = conn;
-    unlock();
-
+    if (s_scan_lease) { send_status_to(conn, "wifi-scan error busy"); return; }
+    s_scan_slot = conn;
+    s_scan_lease = s_links[conn].lease;
     if (provision_scan_start() != ESP_OK) {
-        lock();
-        s_wifi_scan_awaiting = false;
-        s_wifi_scan_conn = BLE_HS_CONN_HANDLE_NONE;
-        unlock();
+        s_scan_lease = 0;
         send_status_to(conn, "wifi-scan error could not start");
         return;
     }
@@ -941,6 +951,7 @@ static void cmd_wifi_scan(uint16_t conn)
 
 static void cmd_wifi_forget(uint16_t conn)
 {
+    if (s_wifi_lease) { send_status_to(conn, "wifi forget error busy"); return; }
     if (provision_forget() != ESP_OK) {
         send_status_to(conn, "wifi forget error");
         return;
@@ -948,26 +959,25 @@ static void cmd_wifi_forget(uint16_t conn)
     send_status_to(conn, "wifi forget ok");
 }
 
-/* provision.c invokes these on the event-loop task. send_status_to locks
- * internally, so both are safe to call off the BLE host task. */
-
-static void ble_wifi_scan_done_cb(void)
+/* One reserved scan, one host event. Don't queue two dozen private SSIDs
+ * or lose the terminal reply behind unrelated asynchronous game messages. */
+static void deliver_wifi_scan(struct ble_npl_event *event)
 {
+    (void)event;
     lock();
-    const bool awaiting = s_wifi_scan_awaiting;
-    const uint16_t conn = s_wifi_scan_conn;
-    s_wifi_scan_awaiting = false;
-    s_wifi_scan_conn = BLE_HS_CONN_HANDLE_NONE;
-    unlock();
-    if (!awaiting) return;
+    const uint16_t conn = s_scan_slot;
+    const uint64_t lease = s_scan_lease;
+    s_scan_lease = 0;
+    if (!live_lease(conn, lease)) { unlock(); return; }
 
     /* PSRAM, not internal RAM: the DMA-capable internal pool is what the BT
      * controller and panel DMA both need, and this buffer is only used
-     * transiently by the event-loop task. */
+     * transiently by this scan. */
     provision_scan_result_t *results = heap_caps_malloc(
         24 * sizeof(provision_scan_result_t), MALLOC_CAP_SPIRAM);
     if (results == NULL) {
         send_status_to(conn, "wifi-scan done 0");
+        unlock();
         return;
     }
     const int n = provision_scan_results(results, 24);
@@ -986,19 +996,34 @@ static void ble_wifi_scan_done_cb(void)
      * owner sees an empty network list for a scan that actually succeeded. */
     send_status_to(conn, "wifi-scan done %d", n);
     heap_caps_free(results);
+    unlock();
 }
+
+static void ble_wifi_scan_done_cb(void)
+{
+    if (xTaskGetCurrentTaskHandle() == s_host_task) deliver_wifi_scan(NULL);
+    else ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_scan_event);
+}
+
 static void ble_wifi_result_cb(bool connected, const char *arg)
 {
-    /* No link asked for this: it is the outcome of a credential apply from
-     * the setup portal or the LAN API, so every phone learns it. */
-    send_status_all(connected ? "wifi connect ok %s" : "wifi connect error %s",
-                    arg);
+    lock();
+    const uint16_t slot = s_wifi_slot;
+    const uint64_t lease = s_wifi_lease;
+    s_wifi_lease = 0;
+    if (live_lease(slot, lease))
+        send_status_to(slot, connected ? "wifi connect ok %s" : "wifi connect error %s", arg);
+    unlock();
 }
 
 /* Parse and run one command line. Commands are the ASCII protocol described
  * at the top of the file. */
 static void handle_cmd(uint16_t conn, char *line)
 {
+    if ((s_game_draining & (1u << conn)) && !strncmp(line, "game ", 5)) {
+        send_status_to(conn, "game error busy");
+        return;
+    }
     if (strcmp(line, "ping") == 0) {
         cmd_ping(conn);
     } else if (strcmp(line, "get config") == 0) {
@@ -1065,13 +1090,6 @@ static void handle_cmd(uint16_t conn, char *line)
         /* Ask what round is live and which seat this link holds; the render
          * task answers "game session ..." or "game error ...". */
         game_runner_request_session(conn);
-    } else if (strncmp(line, "game progress ", 14) == 0) {
-        /* Ask a campaign game's progression ("game progress jumpman"); the
-         * render task answers the asking link with "game progress <id>
-         * <course> <unlocked>" even while idle, or "game error ...". Queued
-         * like start: reading the record touches NVS, which must not run on
-         * the NimBLE host task. */
-        game_runner_request_progress(line + 14, conn);
     } else if (strcmp(line, "game stop") == 0) {
         /* Queued like start; the render task answers "game stopped" or
          * "game error no game". */
@@ -1113,46 +1131,30 @@ static int data_write_cb(uint16_t conn_handle, uint16_t attr_handle,
     (void)attr_handle; (void)arg;
     const uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
     if (len == 0) return 0;
-    lock();
-    /* A write from a link that does not own the open transfer is dropped
-     * whole: with two phones up, the other one's chunks must never land in
-     * this payload. */
-    if (!transfer_open_locked() || s_xfer.conn != conn_handle) {
-        unlock();
-        return 0;
-    }
+    if (!transfer_open_locked() || s_xfer.conn != conn_handle) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+    if (len > s_xfer.declared - s_xfer.received) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     if (s_xfer.kind == TRANSFER_FIRMWARE) {
-        const size_t room = s_xfer.declared - s_xfer.received;
-        const size_t take = len < room ? len : room;
         uint8_t chunk[512];
-        os_mbuf_copydata(ctxt->om, 0, take, chunk);
-        unlock();
-        if (ota_session_append(chunk, take) != ESP_OK) {
+        if (len > sizeof(chunk) || os_mbuf_copydata(ctxt->om, 0, len, chunk))
+            return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+        if (ota_session_append(chunk, len) != ESP_OK) {
             send_status_to(conn_handle, "ota error write");
             return BLE_ATT_ERR_INSUFFICIENT_RES;
         }
-        lock();
-        s_xfer.received += take;
-        unlock();
-        return 0;
+    } else if (os_mbuf_copydata(ctxt->om, 0, len, s_xfer.buf + s_xfer.received)) {
+        return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }
-    const size_t room = s_xfer.declared - s_xfer.received;
-    const size_t take = len < room ? len : room;
-    os_mbuf_copydata(ctxt->om, 0, take, s_xfer.buf + s_xfer.received);
-    s_xfer.received += take;
-    unlock();
+    s_xfer.received += len;
     return 0;
 }
 
 static int status_read_cb(uint16_t conn_handle, uint16_t attr_handle,
                           struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
-    (void)conn_handle; (void)attr_handle; (void)arg;
-
-    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) return 0;
-    if (s_last_status_len == 0) return 0;
-
-    return os_mbuf_append(ctxt->om, s_last_status, s_last_status_len);
+    (void)attr_handle; (void)arg;
+    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) return BLE_ATT_ERR_READ_NOT_PERMITTED;
+    const owner_link_t *l = &s_links[conn_handle];
+    return os_mbuf_append(ctxt->om, l->status, l->status_len) ? BLE_ATT_ERR_INSUFFICIENT_RES : 0;
 }
 
 /*
@@ -1172,6 +1174,7 @@ static int game_in_write_cb(uint16_t conn_handle, uint16_t attr_handle,
                             struct ble_gatt_access_ctxt *ctxt, void *arg)
 {
     (void)attr_handle; (void)arg;
+    if (s_game_draining & (1u << conn_handle)) return BLE_ATT_ERR_WRITE_NOT_PERMITTED;
 
     const uint16_t len = OS_MBUF_PKTLEN(ctxt->om);
     if (len < 1) return 0;
@@ -1228,6 +1231,53 @@ static int game_in_write_cb(uint16_t conn_handle, uint16_t attr_handle,
     return 0;
 }
 
+static int owner_read(uint16_t slot, struct ble_gatt_access_ctxt *ctxt)
+{
+    char pin[65], token[65], json[180];
+    uint32_t check;
+    owner_link_t *l = &s_links[slot];
+    int rc = BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR && owner_identity_material(pin, token, &check) &&
+        (owner_bonds_check(l->handle, check) || !l->fresh)) {
+        const int n = snprintf(json, sizeof(json), "{\"id\":\"%s\",\"pin\":\"%s\",\"token\":\"%s\"}",
+                               mirror_config_device_id(), pin, token);
+        if (n > 0 && n < (int)sizeof(json) && os_mbuf_append(ctxt->om, json, n) == 0) {
+            l->read_owner = true;
+            l->fresh = false;
+            rc = 0;
+        } else rc = BLE_ATT_ERR_INSUFFICIENT_RES;
+    }
+    mbedtls_platform_zeroize(token, sizeof(token));
+    mbedtls_platform_zeroize(json, sizeof(json));
+    return rc;
+}
+
+/* Value callbacks receive a durable owner slot, NEVER the raw controller
+ * handle. This gate runs before parsing, copying, game input or flash writes. */
+static int secure_access(uint16_t handle, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    const ble_uuid_t *uuid = ctxt->chr->uuid;
+    const bool owner = ble_uuid_cmp(uuid, &s_chr_owner.u) == 0;
+    lock();
+    const int slot = access_slot(handle, !owner);
+    int rc = BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
+    if (slot >= 0) {
+        if (owner) rc = owner_read(slot, ctxt);
+        else {
+            s_links[slot].active = true;
+            if (!ble_uuid_cmp(uuid, &s_chr_cmd.u)) rc = cmd_write_cb(slot, attr, ctxt, arg);
+            else if (!ble_uuid_cmp(uuid, &s_chr_data.u)) rc = data_write_cb(slot, attr, ctxt, arg);
+            else if (!ble_uuid_cmp(uuid, &s_chr_game_in.u)) rc = game_in_write_cb(slot, attr, ctxt, arg);
+            else if (!ble_uuid_cmp(uuid, &s_chr_status.u)) rc = status_read_cb(slot, attr, ctxt, arg);
+        }
+    }
+    unlock();
+    return rc;
+}
+
+#define OWNER_READ (BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_READ_ENC | BLE_GATT_CHR_F_READ_AUTHEN)
+#define OWNER_WRITE (BLE_GATT_CHR_F_WRITE_ENC | BLE_GATT_CHR_F_WRITE_AUTHEN)
+
 static const struct ble_gatt_svc_def s_gatt_svcs[] = {
     {
         .type = BLE_GATT_SVC_TYPE_PRIMARY,
@@ -1235,28 +1285,33 @@ static const struct ble_gatt_svc_def s_gatt_svcs[] = {
         .characteristics = (struct ble_gatt_chr_def[]){
             {
                 .uuid = &s_chr_cmd.u,
-                .access_cb = cmd_write_cb,
-                .flags = BLE_GATT_CHR_F_WRITE,
+                .access_cb = secure_access, .min_key_size = 16,
+                .flags = BLE_GATT_CHR_F_WRITE | OWNER_WRITE,
             },
             {
                 .uuid = &s_chr_data.u,
-                .access_cb = data_write_cb,
+                .access_cb = secure_access, .min_key_size = 16,
                 /* Both forms: the staged pushes need the acknowledgement, while
                  * the OTA stream cannot afford one round trip per chunk (the
                  * mirror's flash writes freeze its cache, so a with-response
                  * write waits several connection intervals). */
-                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP,
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | OWNER_WRITE,
             },
             {
                 .uuid = &s_chr_game_in.u,
-                .access_cb = game_in_write_cb,
-                .flags = BLE_GATT_CHR_F_WRITE_NO_RSP,
+                .access_cb = secure_access, .min_key_size = 16,
+                .flags = BLE_GATT_CHR_F_WRITE_NO_RSP | OWNER_WRITE,
             },
             {
                 .uuid = &s_chr_status.u,
-                .access_cb = status_read_cb,
-                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
+                .access_cb = secure_access, .min_key_size = 16,
+                .flags = OWNER_READ | BLE_GATT_CHR_F_NOTIFY |
+                         BLE_GATT_CHR_F_NOTIFY_INDICATE_ENC | BLE_GATT_CHR_F_NOTIFY_INDICATE_AUTHEN,
                 .val_handle = &s_status_handle,
+            },
+            {
+                .uuid = &s_chr_owner.u, .access_cb = secure_access, .min_key_size = 16,
+                .flags = OWNER_READ,
             },
             { 0 },
         },
@@ -1278,21 +1333,12 @@ static void on_gatts_register(struct ble_gatt_register_ctxt *ctxt, void *arg)
 static void advertise(void)
 {
     int rc;
-
-    /* The owner may have renamed the mirror through a config commit while
-     * the link was up. This runs on the NimBLE host task, on every
-     * advertising restart, so refresh both name copies here: the GAP
-     * characteristic and the packet built below. */
-    const char *cfg_name = mirror_config_device_name();
-    if (strcmp(s_dev_name, cfg_name) != 0) {
-        snprintf(s_dev_name, sizeof(s_dev_name), "%s", cfg_name);
-        ble_svc_gap_device_name_set(s_dev_name);
-    }
+    if (ble_gap_adv_active() || (s_radio[0].used && s_radio[1].used)) return;
 
     struct ble_hs_adv_fields fields = {0};
     fields.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
 
-    /* The name (up to 24 chars) plus the 128-bit service UUID (18 bytes)
+    /* The public identifier plus the 128-bit service UUID (18 bytes)
      * overflows the 31-byte advertising payload, so the name rides in the
      * advertising packet and the UUID in the scan response. Phones combine
      * both during discovery, which is all the app's scan filter needs. */
@@ -1355,59 +1401,165 @@ static void request_fast_conn_params(uint16_t conn_handle)
 }
 
 
+static void drop_link(uint16_t handle)
+{
+    owner_bonds_disconnect(handle);
+    for (int i = 0; i < MAX_CONNS; i++) {
+        if (!s_links[i].lease || s_links[i].handle != handle) continue;
+        if (transfer_open_locked() && s_xfer.conn == i) transfer_clear_locked();
+        game_runner_request_link_lost(i);
+        s_game_draining |= 1u << i;
+        mbedtls_platform_zeroize(&s_links[i], sizeof(s_links[i]));
+    }
+}
+
+static void reject_radio(radio_link_t *r)
+{
+    r->refused = true;
+    drop_link(r->handle);
+    ble_gap_terminate(r->handle, BLE_ERR_REM_USER_CONN_TERM);
+}
+
+static void auth_deadlines(void)
+{
+    const int64_t now = esp_timer_get_time();
+    int64_t next = INT64_MAX;
+    for (int i = 0; i < MAX_CONNS; i++) {
+        radio_link_t *r = &s_radio[i];
+        if (!r->used || r->refused || !r->deadline) continue;
+        if (r->deadline <= now) reject_radio(r);
+        else if (r->deadline < next) next = r->deadline;
+    }
+    if (next == INT64_MAX) return;
+    const uint32_t ms = (uint32_t)((next - now + 999) / 1000);
+    if (ble_npl_callout_reset(&s_auth_timeout, ble_npl_time_ms_to_ticks32(ms)) != BLE_NPL_OK) {
+        for (int i = 0; i < MAX_CONNS; i++)
+            if (s_radio[i].used && !s_radio[i].refused && s_radio[i].deadline) reject_radio(&s_radio[i]);
+    }
+}
+
+static void timeout_radio(struct ble_npl_event *event)
+{
+    (void)event;
+    lock();
+    auth_deadlines();
+    unlock();
+}
+
 static int gap_event_cb(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
-
+    struct ble_gap_conn_desc d;
+    uint16_t h;
+    radio_link_t *r;
+    lock();
     switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
-        if (event->connect.status == 0) {
-            const uint16_t conn = event->connect.conn_handle;
-            lock();
-            conn_add(conn);
-            const int links = conn_count();
-            unlock();
-            ESP_LOGI(TAG, "connected (handle %u, %d/%d links)", conn, links,
-                     MAX_CONNS);
-            request_fast_conn_params(conn);
-            /* The controller stops advertising when a central attaches, so
-             * it has to be restarted here or the second phone never finds
-             * the mirror. It stays up alongside both links; a third phone's
-             * connect is refused by the controller's own limit. */
-            advertise();
-        } else {
-            /* Connect attempt failed; keep advertising. */
-            advertise();
+        if (!event->connect.status) {
+            h = event->connect.conn_handle;
+            for (int i = 0; i < MAX_CONNS; i++) {
+                if (s_radio[i].used) continue;
+                r = &s_radio[i];
+                *r = (radio_link_t){ .used = true, .handle = h, .restore_slot = -1 };
+                if (!ble_gap_conn_find(h, &d))
+                    r->deadline = owner_bonds_admit(&d.peer_id_addr, &r->restore_slot);
+                r->refused = !r->deadline;
+                if (!r->refused) request_fast_conn_params(h); /* never start SMP on discovery */
+                break;
+            }
+            r = radio_link(h);
+            if (!r || r->refused) ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+            else auth_deadlines();
         }
-        return 0;
-
-    case BLE_GAP_EVENT_DISCONNECT: {
-        const uint16_t conn = event->disconnect.conn.conn_handle;
-        ESP_LOGI(TAG, "disconnected (handle %u)", conn);
-        lock();
-        conn_remove(conn);
-        /* Only the link that opened the transfer may discard it: another
-         * phone's half-sent image must not be reset by this one leaving. */
-        const bool owned = transfer_open_locked() && s_xfer.conn == conn;
+        advertise();
+        break;
+    case BLE_GAP_EVENT_PASSKEY_ACTION:
+        h = event->passkey.conn_handle;
+        r = radio_link(h);
+        if (!r || r->refused || r->pairing || esp_timer_get_time() >= r->deadline ||
+            !owner_bonds_passkey(h, event->passkey.params.action)) {
+            if (r) r->refused = true;
+            drop_link(h);
+            ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+        } else r->pairing = true;
+        break;
+    case BLE_GAP_EVENT_PARING_COMPLETE: /* IDF's event name */
+        owner_bonds_pairing_complete(event->pairing_complete.conn_handle, event->pairing_complete.status);
+        break;
+    case BLE_GAP_EVENT_ENC_CHANGE: {
+        h = event->enc_change.conn_handle;
+        int i = -1;
+        r = radio_link(h);
+        if (r && !r->refused && (!r->deadline || esp_timer_get_time() < r->deadline) &&
+            !event->enc_change.status && ble_gap_conn_find(h, &d) == 0) {
+            if (r->pairing) i = owner_bonds_enroll(&d);
+            else if (r->restore_slot >= 0 && owner_bonds_live(&d) == r->restore_slot) i = r->restore_slot;
+        }
+        if (i < 0 || (s_links[i].lease && s_links[i].handle != h)) {
+            if (r) r->refused = true;
+            drop_link(h);
+            ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
+        } else if (!s_links[i].lease) {
+            s_links[i] = (owner_link_t){ .handle = h, .lease = ++s_next_lease, .fresh = r->pairing };
+            r->pairing = false;
+            r->restore_slot = i;
+            r->deadline = 0;
+        }
+        advertise(); /* key distribution can preempt advertising to update the resolving list */
+        break;
+    }
+    case BLE_GAP_EVENT_REPEAT_PAIRING:
+        h = event->repeat_pairing.conn_handle;
+        r = radio_link(h);
+        if (r) r->refused = true;
+        drop_link(h);
+        ble_gap_terminate(h, BLE_ERR_REM_USER_CONN_TERM);
         unlock();
-        if (owned) transfer_reset();
-        /* Disconnect is mandatory teardown, not a droppable game command.
-         * The render task releases that link's seat and, once no seat is
-         * left, ends the session. */
-        game_runner_request_link_lost(conn);
+        return BLE_GAP_REPEAT_PAIRING_IGNORE;
+    case BLE_GAP_EVENT_SUBSCRIBE:
+        if (event->subscribe.attr_handle == s_status_handle) {
+            int i = access_slot(event->subscribe.conn_handle, false);
+            if (i >= 0) s_links[i].subscribed = event->subscribe.cur_notify;
+        }
+        break;
+    case BLE_GAP_EVENT_DISCONNECT:
+        drop_link(event->disconnect.conn.conn_handle);
+        r = radio_link(event->disconnect.conn.conn_handle);
+        if (r) *r = (radio_link_t){0};
         advertise();
-        return 0;
-    }
-
+        break;
     case BLE_GAP_EVENT_ADV_COMPLETE:
-        /* Undirected advertising does not normally complete, but if it does
-         * the device should be discoverable again. */
         advertise();
-        return 0;
-
-    default:
-        return 0;
+        break;
+    default: break;
     }
+    unlock();
+    return 0;
+}
+
+static void physical_host(struct ble_npl_event *ev)
+{
+    (void)ev;
+    portENTER_CRITICAL(&s_button_mux);
+    owner_action_t action = s_button_action;
+    int64_t released_at = s_button_at;
+    s_button_action = OWNER_NO_ACTION;
+    portEXIT_CRITICAL(&s_button_mux);
+    lock();
+    if (action == OWNER_REVOKE) revoke(false);
+    else if (action == OWNER_PAIR) owner_bonds_window(released_at);
+    unlock();
+}
+
+static void physical_release(owner_action_t action, int64_t released_at)
+{
+    portENTER_CRITICAL(&s_button_mux);
+    if (s_button_action != OWNER_REVOKE) {
+        s_button_action = action;
+        s_button_at = released_at;
+    }
+    portEXIT_CRITICAL(&s_button_mux);
+    ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &s_physical_event);
 }
 
 static void on_sync(void)
@@ -1427,12 +1579,19 @@ static void on_sync(void)
 
 static void on_reset(int reason)
 {
+    lock();
+    for (int i = 0; i < MAX_CONNS; i++) if (s_links[i].lease) drop_link(s_links[i].handle);
+    memset(s_radio, 0, sizeof(s_radio));
+    ble_npl_callout_stop(&s_auth_timeout);
+    owner_bonds_close_window();
+    unlock();
     ESP_LOGW(TAG, "NimBLE reset, reason %d", reason);
 }
 
 static void host_task(void *param)
 {
     (void)param;
+    s_host_task = xTaskGetCurrentTaskHandle();
     /* Runs until nimble_port_stop(), which nothing in this build calls. */
     nimble_port_run();
     nimble_port_freertos_deinit();
@@ -1442,6 +1601,8 @@ static void host_task(void *param)
 
 esp_err_t ble_commit_init(void)
 {
+    s_lock = xSemaphoreCreateRecursiveMutex();
+    if (!s_lock) return ESP_ERR_NO_MEM;
     s_commit_q = xQueueCreate(COMMIT_Q_DEPTH, sizeof(commit_job_t));
     if (s_commit_q == NULL) {
         ESP_LOGE(TAG, "commit queue allocation failed");
@@ -1453,27 +1614,20 @@ esp_err_t ble_commit_init(void)
      * runs NVS/SPIFFS writes, performed with the flash cache disabled, and a
      * PSRAM-backed stack would be unreachable mid-write). That is only
      * available here, before the panel claims its DMA buffers. */
-    xTaskCreate(commit_task, "ble_commit", COMMIT_STACK_BYTES, NULL, 5, NULL);
-
-    return ESP_OK;
+    return xTaskCreate(commit_task, "ble_commit", COMMIT_STACK_BYTES, NULL, 5, NULL) == pdPASS
+               ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 esp_err_t ble_init(void)
 {
-    s_lock = xSemaphoreCreateMutex();
-    if (s_lock == NULL) return ESP_ERR_NO_MEM;
+    /* Off-host game, commit and Wi-Fi attempt replies. A whole scan is one
+     * separate host event, not a queue full of per-network payloads. */
+    s_status_q = xQueueCreateWithCaps(16, sizeof(status_msg_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_status_q) return ESP_ERR_NO_MEM;
 
-    s_status_lock = xSemaphoreCreateMutex();
-    /* Forward the provisioning module's scan-completion and connect-outcome
-     * notifications to the phone over the status characteristic. */
-    provision_set_scan_done_cb(ble_wifi_scan_done_cb);
-    provision_set_wifi_result_cb(ble_wifi_result_cb);
-
-    /* The device's identity, owned by config.c: a verb-and-animal name
-     * generated from the station MAC ("Prancing Platypus"), or the owner's
-     * rename from setup. mirror_config_init() has already seeded it. */
-    snprintf(s_dev_name, sizeof(s_dev_name), "%s",
-             mirror_config_device_name());
+    /* Discovery is public. The owner's chosen display name belongs only in
+     * the authenticated settings response, never in ADV or the GAP service. */
+    snprintf(s_dev_name, sizeof(s_dev_name), "Mirror %s", mirror_config_device_id());
 
     /* BLE-only on the S3: release the memory the BR/EDR stack would claim. */
     esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
@@ -1487,6 +1641,13 @@ esp_err_t ble_init(void)
     ble_hs_cfg.reset_cb = on_reset;
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.gatts_register_cb = on_gatts_register;
+    owner_bonds_install();
+    ble_npl_event_init(&s_status_event, flush_status, NULL);
+    ble_npl_event_init(&s_scan_event, deliver_wifi_scan, NULL);
+    ble_npl_event_init(&s_physical_event, physical_host, NULL);
+    ble_npl_event_init(&s_reset_event, finish_factory_wipe, NULL);
+    if (ble_npl_callout_init(&s_auth_timeout, nimble_port_get_dflt_eventq(), timeout_radio, NULL))
+        return ESP_ERR_NO_MEM;
 
     ble_svc_gap_init();
     ble_svc_gatt_init();
@@ -1507,11 +1668,16 @@ esp_err_t ble_init(void)
         ESP_LOGW(TAG, "device name set failed: %d", rc);
     }
 
+    provision_set_scan_done_cb(ble_wifi_scan_done_cb);
+    provision_set_wifi_result_cb(ble_wifi_result_cb);
+    ret = owner_panel_init(physical_release);
+    if (ret != ESP_OK) return ret;
+    if (owner_bonds_factory_pending()) queue_factory_wipe();
     /* The host task is created by the ESP-IDF port at
      * configMAX_PRIORITIES - 4 with CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE
      * bytes. */
     nimble_port_freertos_init(host_task);
 
-    ESP_LOGI(TAG, "advertising as \"%s\"", s_dev_name);
+    ESP_LOGI(TAG, "Bluetooth advertising started");
     return ESP_OK;
 }

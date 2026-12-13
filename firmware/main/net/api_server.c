@@ -1,8 +1,5 @@
 /*
- * api_server.c - the mirror's LAN API (station interface, port 80).
- *
- * Endpoints: GET /api/status, GET|PUT /api/layout, plus the display contract:
- * GET /api/frame, PUT /api/mode, POST /api/image.
+ * Owner-only LAN API. All routes use the same bearer gate over pinned HTTPS.
  */
 #include "api_server.h"
 
@@ -14,13 +11,11 @@
 #include "config.h"
 #include "display_store.h"
 #include "esp_app_desc.h"
-#include "esp_event.h"
+#include "esp_https_server.h"
 #include "esp_heap_caps.h"
-#include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
-#include "esp_wifi.h"
 #include "frame_snapshot.h"
 #include "games/game_runner.h"
 #include "layout_store.h"
@@ -28,6 +23,7 @@
 #include "mirror/mirror.h"
 #include "netlog.h"
 #include "net/wifi.h"
+#include "owner_identity.h"
 #include "panel.h"
 #include "sdkconfig.h"
 
@@ -37,22 +33,13 @@ static const char *TAG = "api";
  * The designer's largest stock layout is a couple of KB; this is generous. */
 #define LAYOUT_JSON_CAP 32768
 
-/* How long to wait before retrying httpd_start after a port conflict with
- * the provisioning portal. */
-#define RETRY_DELAY_US (2 * 1000000)
-
-static httpd_handle_t s_httpd = NULL;
-static esp_timer_handle_t s_retry;
-
-/* Whether mDNS came up: the TXT record can only be changed on a live server. */
-static bool s_mdns_up;
-
-/* The Bluetooth address this board advertises under,
- * "AA:BB:CC:DD:EE:FF". Empty when it could not be read; the only thing that
- * costs is the app's automatic Wi-Fi/Bluetooth pairing. */
-static char s_ble_address[18];
-
-static void api_server_start(void);
+#if !CONFIG_ESP_HTTPS_SERVER_ENABLE || !CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC || \
+    CONFIG_MBEDTLS_DYNAMIC_BUFFER || CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN < 16384
+#error "The owner API requires HTTPS with fixed, full-size incoming TLS records in PSRAM"
+#endif
+#if CONFIG_HTTPD_LOG_PURGE_DATA || CONFIG_MBEDTLS_DEBUG || CONFIG_LWIP_DEBUG
+#error "Do not enable protocol dumps in owner firmware"
+#endif
 
 /* Reads the eFuse Bluetooth address, the public address the NimBLE
  * controller advertises under (its address type comes from
@@ -266,7 +253,6 @@ static esp_err_t handle_put_layout(httpd_req_t *req)
         return ESP_FAIL;
     }
 
-    /* The recv loop pattern from provision.c's handle_post_root. */
     int received = 0;
     while (received < total) {
         const int r = httpd_req_recv(req, body + received,
@@ -331,8 +317,7 @@ static esp_err_t handle_put_layout(httpd_req_t *req)
  * nothing writes flash on this PSRAM-stacked httpd task. GET /api/frame
  * returns one real composited frame from the render task, so a tile preview
  * is the panel's actual output rather than a re-render of the layout on the
- * phone. All three inherit the existing trusted-LAN/no-auth model and are not
- * meant to face the Internet.
+ * phone. The owner gate runs before any of the three handlers.
  *
  * Games are never touched here: they are owned by the render task and start
  * and stop over Bluetooth. A mode or picture committed while a game is
@@ -645,163 +630,63 @@ static esp_err_t handle_get_frame(httpd_req_t *req)
     }
 
     httpd_resp_set_type(req, "application/octet-stream");
-    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    httpd_resp_send(req, (const char *)bytes, (ssize_t)len);
+    const esp_err_t sent = httpd_resp_send(req, (const char *)bytes, (ssize_t)len);
     frame_snapshot_release();
-    /* ESP_OK: the body was sent whole, so the socket stays usable. */
-    return ESP_OK;
+    return sent;
 }
 
-static const char *method_name(httpd_method_t method)
-{
-    switch (method) {
-    case HTTP_GET:  return "GET";
-    case HTTP_POST: return "POST";
-    case HTTP_PUT:  return "PUT";
-    case HTTP_DELETE: return "DELETE";
-    default:        return "?";
-    }
-}
-
-/*
- * Five original endpoints plus the three display ones. The count is
- * configured explicitly in api_server_start: httpd's default table is smaller
- * and a registration that does not fit fails at runtime.
- */
-enum { URI_HANDLER_COUNT = 7 };
-
-static void register_handlers(void)
-{
-    static const httpd_uri_t get_status = {
-        .uri = "/api/status", .method = HTTP_GET, .handler = handle_get_status,
-    };
-    static const httpd_uri_t get_layout = {
-        .uri = "/api/layout", .method = HTTP_GET, .handler = handle_get_layout,
-    };
-    static const httpd_uri_t put_layout = {
-        .uri = "/api/layout", .method = HTTP_PUT, .handler = handle_put_layout,
-    };
-    static const httpd_uri_t get_log = {
-        .uri = "/api/log", .method = HTTP_GET, .handler = handle_get_log,
-    };
-    static const httpd_uri_t put_mode = {
-        .uri = "/api/mode", .method = HTTP_PUT, .handler = handle_put_mode,
-    };
-    static const httpd_uri_t post_image = {
-        .uri = "/api/image", .method = HTTP_POST, .handler = handle_post_image,
-    };
-    static const httpd_uri_t get_frame = {
-        .uri = "/api/frame", .method = HTTP_GET, .handler = handle_get_frame,
-    };
-    static const httpd_uri_t *const handlers[] = {
-        &get_status, &get_layout, &put_layout, &get_log,
-        &put_mode, &post_image, &get_frame,
-    };
-    _Static_assert(sizeof(handlers) / sizeof(handlers[0]) == URI_HANDLER_COUNT,
-                   "handler table and max_uri_handlers must agree");
-
-    /* Checked one by one: a registration that fails would leave the endpoint
-     * missing at runtime with nothing in the log to explain it. */
-    for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {
-        const esp_err_t err = httpd_register_uri_handler(s_httpd, handlers[i]);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "registering %s %s failed: %s",
-                     method_name(handlers[i]->method), handlers[i]->uri,
-                     esp_err_to_name(err));
-        }
-    }
-}
-
-static void on_retry(void *arg)
-{
-    (void)arg;
-    if (wifi_is_connected()) api_server_start();
-}
-
-static void api_server_start(void)
-{
-    if (s_httpd != NULL) return;
-
-    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
-    cfg.stack_size = 8192;
-    cfg.lru_purge_enable = true;
-    /* Room for every endpoint in the table in register_handlers(). */
-    cfg.max_uri_handlers = URI_HANDLER_COUNT;
-    /* The httpd task stack lives in PSRAM: internal SRAM is the scarce
-     * resource (panel DMA, WiFi and the BT controller all live there). Flash
-     * writes that must not run on a PSRAM stack (OTA and the layout persist)
-     * are routed to the dedicated internal-DRAM task in flash_write.c. */
-    cfg.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
-
-    const esp_err_t err = httpd_start(&s_httpd, &cfg);
-    if (err != ESP_OK) {
-        /* The provisioning portal may still hold port 80 briefly after a
-         * first-time join, or internal RAM may be tight. Retry until either
-         * the port is free or the link drops. */
-        s_httpd = NULL;
-        ESP_LOGW(TAG, "httpd start failed (%s), internal free %u, retrying",
-                 esp_err_to_name(err),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-        esp_timer_start_once(s_retry, RETRY_DELAY_US);
-        return;
-    }
-
-    esp_timer_stop(s_retry);
-    register_handlers();
-    ESP_LOGI(TAG, "LAN API listening on port 80");
-}
-
-static void api_server_stop(void)
-{
-    esp_timer_stop(s_retry);
-    if (s_httpd != NULL) {
-        httpd_stop(s_httpd);
-        s_httpd = NULL;
-        ESP_LOGI(TAG, "LAN API stopped (link dropped)");
-    }
-}
-
-static void on_ip_event(void *arg, esp_event_base_t base,
-                        int32_t id, void *data)
-{
-    (void)arg; (void)base; (void)data;
-    if (id == IP_EVENT_STA_GOT_IP) api_server_start();
-}
-
-static void on_wifi_event(void *arg, esp_event_base_t base,
-                          int32_t id, void *data)
-{
-    (void)arg; (void)base; (void)data;
-    if (id == WIFI_EVENT_STA_DISCONNECTED) api_server_stop();
-}
+/* The implementation pointers are never registered directly: adding a route to
+ * this table cannot accidentally bypass authentication, even on a reused TLS
+ * connection after token revocation. */
+static const struct {
+    const char *uri;
+    httpd_method_t method;
+    owner_http_handler_t handler;
+} s_routes[] = {
+    { "/api/status", HTTP_GET,  handle_get_status },
+    { "/api/layout", HTTP_GET,  handle_get_layout },
+    { "/api/layout", HTTP_PUT,  handle_put_layout },
+    { "/api/log",    HTTP_GET,  handle_get_log },
+    { "/api/mode",   HTTP_PUT,  handle_put_mode },
+    { "/api/image",  HTTP_POST, handle_post_image },
+    { "/api/frame",  HTTP_GET,  handle_get_frame },
+};
 
 esp_err_t api_server_init(void)
 {
-    const esp_timer_create_args_t retry_args = {
-        .callback = on_retry,
-        .name     = "api_retry",
-    };
-    ESP_ERROR_CHECK(esp_timer_create(&retry_args, &s_retry));
+    /* Wi-Fi and the TCP/IP stack are already initialized. Bind the wildcard
+     * listener once: it serves the station's current or future DHCP address;
+     * even a GOT_IP preceding this call cannot strand a joined mirror. There
+     * is no setup AP, port-80 listener or cleartext transport mode. */
+    httpd_ssl_config_t cfg = HTTPD_SSL_CONFIG_DEFAULT();
+    cfg.transport_mode = HTTPD_SSL_TRANSPORT_SECURE;
+    cfg.port_secure = 443;
+    cfg.port_insecure = 0;
+    cfg.httpd.max_uri_handlers = sizeof(s_routes) / sizeof(s_routes[0]);
+    cfg.httpd.max_open_sockets = 2;
+    cfg.httpd.stack_size = 12 * 1024;
+    cfg.httpd.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    if (!owner_identity_configure_tls(&cfg)) return ESP_ERR_INVALID_STATE;
+    httpd_handle_t server;
+    esp_err_t err = httpd_ssl_start(&server, &cfg);
+    if (err != ESP_OK) return err;
+    for (size_t i = 0; i < cfg.httpd.max_uri_handlers; ++i) {
+        const httpd_uri_t entry = {
+            .uri = s_routes[i].uri,
+            .method = s_routes[i].method,
+            .handler = owner_identity_dispatch,
+            .user_ctx = (void *)&s_routes[i].handler,
+        };
+        err = httpd_register_uri_handler(server, &entry);
+        if (err != ESP_OK) {
+            httpd_ssl_stop(server);
+            return err;
+        }
+    }
+    ESP_LOGI(TAG, "owner HTTPS API listening on port 443");
 
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(
-        IP_EVENT, IP_EVENT_STA_GOT_IP, &on_ip_event, NULL, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(
-        WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &on_wifi_event, NULL, NULL));
-
-    /* mDNS runs independent of the httpd lifecycle. Both names carry the
-     * hardware identity: two mirrors on one LAN must not fight over one
-     * hostname or one service instance, and an owner rename must not change
-     * how the device is discovered. The service type and port are unchanged,
-     * so existing discovery keeps working.
-     *
-     * The TXT record is the part the app reads to know which mirror answered,
-     * before it asks: "id" is the hardware identity /api/status reports,
-     * "name" the friendly name the owner sees, and "ble" the address this
-     * board advertises under. The last one is what tells the app that a
-     * mirror it discovered on the LAN and a mirror a Bluetooth scan found are
-     * one device, so the two records fold instead of becoming two tiles. The
-     * writer of the record sits outside the 31-byte advertising limit, so
-     * unlike the Bluetooth side there is no reason to leave the name out. */
+    /* Discovery is public and not proof of ownership. Advertise only the
+     * hardware id and an optional Bluetooth address to correlate scan hints. */
     if (mdns_init() != ESP_OK) {
         ESP_LOGE(TAG, "mDNS init failed, discovery by name unavailable");
         return ESP_OK;   /* the API itself still works by IP */
@@ -813,33 +698,20 @@ esp_err_t api_server_init(void)
     snprintf(instance, sizeof(instance), "Smart Mirror %s", id);
     if (mdns_hostname_set(hostname) != ESP_OK ||
         mdns_instance_name_set(instance) != ESP_OK) {
-        ESP_LOGW(TAG, "mDNS names for %s rejected, discovery may be ambiguous", id);
+        ESP_LOGW(TAG, "mDNS names rejected, discovery may be ambiguous");
     }
 
-    read_ble_address(s_ble_address, sizeof(s_ble_address));
-    const mdns_txt_item_t txt[] = {
-        { .key = "id",   .value = id },
-        { .key = "name", .value = mirror_config_device_name() },
-        { .key = "ble",  .value = s_ble_address },
+    char ble[18];
+    read_ble_address(ble, sizeof(ble));
+    mdns_txt_item_t txt[] = {
+        { .key = "id",  .value = id },
+        { .key = "ble", .value = ble },
     };
-    const size_t items = s_ble_address[0] == '\0' ? 2 : 3;
-    if (mdns_service_add(NULL, "_smartmirror", "_tcp", 80,
-                         (mdns_txt_item_t *)txt, items) != ESP_OK) {
+    if (mdns_service_add(NULL, "_smartmirror", "_tcp", cfg.port_secure, txt,
+                         ble[0] == '\0' ? 1 : 2) != ESP_OK) {
         ESP_LOGW(TAG, "mDNS service add failed, discovery by service unavailable");
     }
-    s_mdns_up = true;
-    ESP_LOGI(TAG, "mDNS: %s.local (%s), ble %s", hostname, instance,
-             s_ble_address[0] == '\0' ? "unknown" : s_ble_address);
 
     return ESP_OK;
 }
 
-void api_server_mdns_refresh_name(void)
-{
-    if (!s_mdns_up) return;
-    const esp_err_t err = mdns_service_txt_item_set(
-        "_smartmirror", "_tcp", "name", mirror_config_device_name());
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "mDNS rename not published: %s", esp_err_to_name(err));
-    }
-}

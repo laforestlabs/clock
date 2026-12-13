@@ -57,9 +57,8 @@ done
 # things about the app that cannot be set from Dart. flutter create writes a
 # fixed 1280x720; this tool is three columns of controls around a 64x32 panel,
 # so it wants a large window but not the whole screen. Patched here rather
-# than committed because linux/ is generated (and gitignored), the same rule
-# the designer's and the Jumpman editor's setup.sh follow. Idempotent: it
-# looks for its own marker and leaves an already-patched file alone.
+# than committed because linux/ is generated (and gitignored), as in the
+# designer. Leave an already-patched file alone.
 runner="$TOOL_DIR/linux/runner/my_application.cc"
 if [ -f "$runner" ]; then
   info "  sizing and titling the window in $(basename "$runner")"

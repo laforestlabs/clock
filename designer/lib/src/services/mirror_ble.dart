@@ -11,14 +11,19 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import 'mirror_ble_protocol.dart';
 import 'mirror_ble_game.dart';
 import 'mirror_ble_status.dart';
 import 'mirror_display.dart';
+import 'mirror_owner.dart';
 import 'mirror_wifi.dart';
 import 'mirror_wifi_status.dart';
 
@@ -72,7 +77,7 @@ String bleErrorMessage(Object e) {
 /// upload flow retries everything else, because a dropped link can resume the
 /// session the mirror keeps (see pushFirmwareOverBleWithProgress).
 bool updateFailureIsRetryable(Object error) =>
-    error is! BleBeginRejectedException;
+    error is! BleBeginRejectedException && error is! OwnerAccessException;
 
 /// One mirror found by [scanForMirrors].
 class BleScanEntry {
@@ -85,12 +90,9 @@ class BleScanEntry {
 
 /// Scan for mirrors: devices advertising the mirror GATT service.
 ///
-/// The advertised name is an identity, not a marker: a verb-and-animal pair
-/// the device generates from its MAC ("Dashing Dolphin"), or whatever the
-/// owner typed during setup. Discovery therefore keys on the 128-bit service
-/// UUID the firmware places in its scan response; Android concatenates the
-/// scan response into the advertisement record and iOS merges its service
-/// list, so `advertisementData.serviceUuids` carries it on both.
+/// The service UUID identifies candidates, not trusted devices. Secure
+/// firmware advertises a public label; its owner-chosen name is private
+/// configuration and is available only after verification.
 ///
 /// Throws [BleUnavailableException] when the platform cannot scan.
 Future<List<BleScanEntry>> scanForMirrors({
@@ -100,7 +102,9 @@ Future<List<BleScanEntry>> scanForMirrors({
     if (!await FlutterBluePlus.isSupported) {
       throw BleUnavailableException('Bluetooth is not available here');
     }
-    if (FlutterBluePlus.adapterStateNow == BluetoothAdapterState.off) {
+    // The registry obtains Android scan permissions before reaching here.
+    // Only a user-initiated scan may ask the OS to enable Bluetooth.
+    if (Platform.isAndroid && await FlutterBluePlus.adapterState.first != BluetoothAdapterState.on) {
       await FlutterBluePlus.turnOn();
     }
   } on BleUnavailableException {
@@ -171,16 +175,35 @@ bool _isDeviceReply(String line) =>
 /// queue, so chunk order is preserved and the device's ATT backpressure is
 /// respected.
 class BleSession {
-  BleSession._(this._device, this._cmd, this._data, this._gameIn);
+  BleSession._(this._device, this._cmd, this._data, this._gameIn, this._owner,
+      this._isCurrent);
 
   // Base 5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a01, suffixes ...02 cmd, ...03
-  // data, ...04 status, ...05 game_in. Same UUIDs as
+  // data, ...04 status, ...05 game_in, ...06 protected owner identity. See
   // firmware/main/net/ble.c.
   static const String serviceUuid = '5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a01';
   static const String cmdUuid = '5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a02';
   static const String dataUuid = '5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a03';
   static const String statusUuid = '5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a04';
   static const String gameInUuid = '5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a05';
+  static const String ownerUuid = '5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a06';
+
+  /// Only one handshake/session may use the platform's GATT handles for a
+  /// remote ID, including while an abandoned pairing dialog is unwinding.
+  static final _openDevices = <DeviceIdentifier>{};
+  final VerifiedOwner _owner;
+  String get ownerId => _owner.id;
+  final bool Function() _isCurrent;
+  bool _closed = false;
+
+  bool get _linkUp => !_closed && _isCurrent() && _device.isConnected;
+  bool get isLive => _owner.isCurrent && _linkUp;
+
+  void _requireLive() {
+    if (!_owner.isCurrent) throw OwnerAccessException.stale;
+    // A transport drop can resume an OTA on the same verified owner.
+    if (!_linkUp) throw BlePushException('The Bluetooth link has closed.');
+  }
 
   final BluetoothDevice _device;
   final BluetoothCharacteristic _cmd;
@@ -192,7 +215,7 @@ class BleSession {
   final BluetoothCharacteristic? _gameIn;
 
   /// Whether the connected firmware exposes the gamepad input channel.
-  BluetoothCharacteristic? get gameIn => _gameIn;
+  bool get supportsGameInput => _gameIn != null;
 
   final StreamController<String> _statusController =
       StreamController<String>.broadcast();
@@ -212,6 +235,10 @@ class BleSession {
   // must not hold up the next one, hence the error-swallowing tail.
   Future<void> _gameTail = Future<void>.value();
 
+  // A new link starts with no advertised games. Only a successful catalogue
+  // read on this link can authorize a start or join.
+  Set<String> _availableGameIds = const <String>{};
+
   // Serialization tail for whole pushes, which is coarser than [_writeTail]:
   // a push is a begin/data/commit handshake whose status lines are matched to
   // it by arrival order, so two transfers in the air at once would race for
@@ -221,61 +248,135 @@ class BleSession {
   // hence the error-swallowing tail.
   Future<void> _pushTail = Future<void>.value();
 
-  /// Connect, discover the service and start listening for status
-  /// notifications. Throws [BlePushException] when the service is missing.
-  /// [timeout] bounds the link establishment; the caller decides how long a
-  /// stuck connect attempt is worth waiting for (reconnecting at app launch
-  /// wants a short one).
-  static Future<BleSession> connect(BluetoothDevice device,
-      {Duration timeout = const Duration(seconds: 35)}) async {
-    // Personal home use: the nonprofit license covers it.
-    await device.connect(
-        mtu: 512, license: License.nonprofit, timeout: timeout);
-    // Ask the central for a fast connection interval. Android HIGH maps to
-    // 11.25-15 ms, which cuts the radio wait for a game input packet from the
-    // 30-50 ms balanced default. The firmware requests the same interval via
-    // ble_gap_update_params, so both ends agree. Not every adapter honours
-    // it; the link still works at whatever interval the central chooses.
-    try {
-      await device.requestConnectionPriority(
-          connectionPriorityRequest: ConnectionPriority.high);
-    } catch (_) {
-      // Unsupported on this platform/adapter; not fatal.
+  /// Public GATT metadata only. Never assemble a mirror out of characteristics
+  /// from different services, or treat a writable/subscribable owner value as
+  /// the protected read-only characteristic. ATT security levels themselves
+  /// are enforced by the peripheral; Android does not discover permissions.
+  @visibleForTesting
+  static ({
+    BluetoothCharacteristic cmd, BluetoothCharacteristic data,
+    BluetoothCharacteristic status, BluetoothCharacteristic? game,
+    BluetoothCharacteristic owner,
+  }) preflight(Iterable<BluetoothService> services) {
+    final service = services.where((s) => s.isPrimary && s.uuid.str128 == serviceUuid).singleOrNull;
+    BluetoothCharacteristic? find(String uuid) =>
+        service?.characteristics.where((c) => c.uuid.str128 == uuid).singleOrNull;
+    final cmd = find(cmdUuid), data = find(dataUuid), status = find(statusUuid);
+    final game = find(gameInUuid), owner = find(ownerUuid);
+    if (cmd == null || data == null || status == null || owner == null ||
+        !cmd.properties.write || !data.properties.write ||
+        !data.properties.writeWithoutResponse ||
+        !status.properties.read || !status.properties.notify ||
+        (game != null && !game.properties.writeWithoutResponse)) {
+      throw OwnerAccessException.legacy;
     }
+    final p = owner.properties;
+    if (!p.read || p.write || p.writeWithoutResponse ||
+        p.authenticatedSignedWrites || p.indicate || p.notify || p.broadcast) {
+      throw OwnerAccessException.legacy;
+    }
+    return (cmd: cmd, data: data, status: status, game: game, owner: owner);
+  }
 
+  static Future<BleSession> connect(BluetoothDevice device, {
+    required String? expectedOwnerId,
+    required OwnerCheckPrompt? verifyOwner,
+    required bool Function() isCurrent,
+    Duration timeout = const Duration(seconds: 35),
+  }) async {
+    if (!Platform.isAndroid) {
+      throw const OwnerAccessException('Secure mirror pairing requires Android.');
+    }
+    final remote = device.remoteId;
+    if (!_openDevices.add(remote)) {
+      throw const OwnerAccessException('A Bluetooth connection to this mirror '
+          'is already in progress. Finish it before trying again.');
+    }
+    Future<bool> bonded() async =>
+        (await FlutterBluePlus.bondedDevices).any((d) => d.remoteId == remote);
+    void guard() {
+      if (!isCurrent() || device.isDisconnected) throw OwnerAccessException.stale;
+    }
+    var connecting = false;
     try {
-      final services = await device.discoverServices();
-      BluetoothCharacteristic? cmd, data, status, gameIn;
-      for (final s in services) {
-        for (final c in s.characteristics) {
-          final u = c.uuid.str128;
-          if (u == cmdUuid) {
-            cmd = c;
-          } else if (u == dataUuid) {
-            data = c;
-          } else if (u == statusUuid) {
-            status = c;
-          } else if (u == gameInUuid) {
-            gameIn = c;
-          }
+      // Verbose plugin diagnostics can include raw GATT payloads. Disable on
+      // both sides of the channel before the first sensitive operation.
+      await FlutterBluePlus.setLogLevel(LogLevel.none);
+      if (verifyOwner == null) await OwnerStore.requireRemembered(expectedOwnerId);
+      // Snapshot before connecting. Even if Android forms a bond during
+      // discovery, it is new to this attempt and needs explicit proof.
+      final wasBonded = await bonded();
+      if (!wasBonded && verifyOwner == null) throw OwnerAccessException.lostBond;
+      if (!isCurrent()) throw OwnerAccessException.stale;
+      connecting = true;
+      // Personal home use: the nonprofit license covers it.
+      try {
+        await device.connect(mtu: 512, license: License.nonprofit, timeout: timeout);
+      } on PlatformException {
+        // A spent physical window closes the link before Android's automatic
+        // MTU request. There is no MTU setting for the owner to change.
+        if (verifyOwner != null && device.isDisconnected) {
+          throw OwnerAccessException.pairingInterrupted;
         }
+        rethrow;
       }
-      if (cmd == null || data == null || status == null) {
-        throw BlePushException(
-            'this device does not expose the mirror service');
+      guard();
+      final chars = preflight(await device.discoverServices(subscribeToServicesChanged: false));
+      guard();
+      final nowBonded = await bonded();
+      final fresh = !wasBonded || !nowBonded;
+      guard();
+      if (fresh) {
+        if (verifyOwner == null) throw OwnerAccessException.lostBond;
+        try {
+          // Android owns the BT PIN dialog. Never supply a PIN to the plugin
+          // or auto-remove a bond: the mirror requires authenticated LE SC.
+          if (!nowBonded) await device.createBond();
+        } on Exception {
+          throw OwnerAccessException.pairingInterrupted;
+        }
+        if (!await bonded()) throw OwnerAccessException.lostBond;
+        guard();
       }
-
-      // gameIn may be absent: older firmware predates game support and the
-      // app degrades to the "update the firmware" message.
-      final session = BleSession._(device, cmd, data, gameIn);
-      await status.setNotifyValue(true);
-      session._notifySub = status.onValueReceived.listen((bytes) {
+      final MirrorOwner candidate;
+      try {
+        // Android may deliver an immutable engine-owned view. Decode it
+        // here; do not mutate a plugin buffer or retain it across CHECK.
+        candidate = MirrorOwner.fromCharacteristic(await chars.owner.read());
+      } on OwnerAccessException {
+        rethrow;
+      } on Exception {
+        throw OwnerAccessException.lostBond;
+      }
+      final grant = await OwnerStore.verify(candidate: candidate, expectedId: expectedOwnerId,
+          freshBond: fresh, prompt: verifyOwner,
+          isCurrent: () => isCurrent() && device.isConnected);
+      guard();
+      // Nothing above subscribed to status, sent a command, or exposed a
+      // session. Even a changed token on a valid bond goes through CHECK.
+      try {
+        await device.requestConnectionPriority(connectionPriorityRequest: ConnectionPriority.high);
+      } on Exception {
+        // Optional latency optimization for game input.
+      }
+      guard();
+      if (!grant.isCurrent) throw OwnerAccessException.stale;
+      await chars.status.setNotifyValue(true);
+      guard();
+      if (!grant.isCurrent) throw OwnerAccessException.stale;
+      final session = BleSession._(device, chars.cmd, chars.data, chars.game, grant, isCurrent);
+      session._notifySub = chars.status.onValueReceived.listen((bytes) {
+        if (!session.isLive) return;
         final line = utf8.decode(bytes, allowMalformed: true).trim();
         if (line.isNotEmpty) session._statusController.add(line);
       });
       return session;
-    } catch (e) {
-      await device.disconnect();
+    } catch (_) {
+      try {
+        if (connecting && device.isConnected) await device.disconnect();
+      } finally {
+        _openDevices.remove(remote);
+      }
       rethrow;
     }
   }
@@ -289,7 +390,10 @@ class BleSession {
 
   /// Queue a write so with-response operations never overlap.
   Future<void> _serialized(Future<void> Function() op) {
-    final result = _writeTail.then((_) => op());
+    final result = _writeTail.then((_) {
+      _requireLive();
+      return op();
+    });
     _writeTail = result.then<void>((_) {}, onError: (_) {});
     return result;
   }
@@ -298,41 +402,21 @@ class BleSession {
     return _serialized(() => _cmd.write(ascii.encode(line)));
   }
 
-  /// The next [n] status lines, or throw after [timeout]. The caller must
-  /// subscribe BEFORE the writes that trigger them: Android delivers a
-  /// notification (e.g. the pong) before the write-response callback, so
-  /// subscribing after the write misses the line on a broadcast stream.
-  Future<List<String>> _takeStatuses(int n,
-      {Duration timeout = const Duration(seconds: 10)}) {
-    final lines = <String>[];
-    return _statusController.stream
-        .take(n)
-        .forEach(lines.add)
-        .timeout(timeout)
-        .then((_) => lines);
-  }
-
   /// Write a command and wait for its one status line, subscribing first so
   /// the response can never be missed.
   ///
-  /// With [accepts], wait for the first line the predicate approves instead
-  /// of the next line to arrive, and give up on [timeout]. Game and
-  /// diagnostic commands use it so an unsolicited line — a `game over <id>`
-  /// push during a latency poll, say — cannot be mistaken for the answer.
+  /// Wait for the first line [accepts] approves. A non-game request with no
+  /// narrower predicate must still ignore game traffic: an older mirror can
+  /// broadcast an unfamiliar notification while answering another command.
   Future<String> _sendAndWait(String line,
       {Duration timeout = const Duration(seconds: 10),
-      bool Function(String)? accepts}) async {
-    if (accepts != null) {
-      return waitForGameReply(
-        statuses: _statusController.stream,
-        write: () => _writeCmd(line),
-        accepts: accepts,
-        timeout: timeout,
-      );
-    }
-    final status = _takeStatuses(1, timeout: timeout);
-    await _writeCmd(line);
-    return (await status).single;
+      bool Function(String) accepts = isNonGameStatus}) {
+    return waitForGameReply(
+      statuses: _statusController.stream,
+      write: () => _writeCmd(line),
+      accepts: accepts,
+      timeout: timeout,
+    );
   }
 
   /// One game command transaction: subscribe for the reply, write, and await
@@ -487,7 +571,7 @@ class BleSession {
     return _push('wifi', utf8.encode(jsonEncode(wifi.toJson())));
   }
 
-  /// Forget the saved network; the mirror reopens its setup portal.
+  /// Forget the saved network; an owner can set another over Bluetooth.
   Future<String> forgetWifi() => _sendAndWait('wifi forget');
 
   /// Await the asynchronous connect outcome after a [pushWifi]. Subscribe
@@ -537,14 +621,17 @@ class BleSession {
     return line;
   }
 
-  /// The mirror's game ids, or null when the firmware does not support games
-  /// (it answers "unknown command" to "game list"). An empty list means a
-  /// mirror that supports games and has none installed — not an unsupported
-  /// one. A malformed reply is an error, not a claim about the firmware.
+  /// The mirror's advertised game IDs, or null when its firmware does not
+  /// support games. An empty list means none installed; a nonempty list may
+  /// still have no [playableGameIds]. A malformed reply is an error.
   Future<List<String>?> listGames() async {
+    _availableGameIds = const <String>{};
     final line = await _gameCommand('game list', accepts: isGameListReply);
     final ids = parseGameList(line);
-    if (ids != null) return ids;
+    if (ids != null) {
+      _availableGameIds = playableGameIds(ids).toSet();
+      return ids;
+    }
     if (line == unknownCommandReply) return null;
     if (line.startsWith('$gameErrorPrefix ')) {
       throw BlePushException(gameErrorReason(line));
@@ -557,19 +644,14 @@ class BleSession {
   /// seats before it runs, so the starter is seated as player 1 and the round
   /// stays waiting until the other phone joins.
   ///
-  /// [course] names a campaign course to start (the mirror validates it
-  /// against its own unlocked record); omit it for the device's default, the
-  /// first course. It is only meaningful for a campaign game such as jumpman.
-  ///
-  /// Throws [BlePushException] with the device's reason when the mirror
-  /// rejects the start — including a course it has not unlocked — and
-  /// [FormatException] when the mirror answers for a different game: the
-  /// device is then running something the app did not ask for, so the caller
-  /// has to treat the session as unknown.
-  Future<MirrorGame> startGame(String id,
-      {int players = 1, int? course}) async {
-    final line = await _gameCommand(
-        encodeGameStart(id, players, course: course),
+  /// Throws [BlePushException] if this link hasn't advertised a playable
+  /// game with that ID, or if the mirror rejects the start. A successful
+  /// reply for the wrong game leaves the remote state unknown.
+  Future<MirrorGame> startGame(String id, {int players = 1}) async {
+    if (!_availableGameIds.contains(id)) {
+      throw BlePushException('this game is not available on this mirror');
+    }
+    final line = await _gameCommand(encodeGameStart(id, players),
         accepts: isGameStartReply);
     final g = parseGameOk(line);
     if (g != null) {
@@ -585,7 +667,7 @@ class BleSession {
     if (line.startsWith('$gameErrorPrefix ')) {
       throw BlePushException(gameErrorReason(line));
     }
-    throw FormatException('unexpected game start reply: $line');
+    throw const FormatException('unexpected game start reply');
   }
 
   /// Take a seat in the round already running on the mirror and return its
@@ -593,22 +675,25 @@ class BleSession {
   /// already holds a seat is answered with its own seat again, so joining
   /// after a reconnect is harmless.
   ///
-  /// Throws [BlePushException] with the device's reason when the mirror
-  /// refuses (no round, a full one, or old firmware's "unknown command") and
-  /// [FormatException] on an unparseable reply. The seat says nothing about
-  /// how far the round has got; [gameSession] answers that, one command
-  /// later, on the same serialized tail.
+  /// The join command has no ID on the wire. Check what is running before
+  /// taking a seat and validate the acknowledgement against that same ID:
+  /// if another phone replaces the round, never return controls for it.
   Future<MirrorGame> joinGame() async {
+    final id = (await gameSession())?.id;
+    if (id == null) throw BlePushException('no game');
+    if (!_availableGameIds.contains(id)) {
+      throw BlePushException('this game is not available on this mirror');
+    }
     final line = await _gameCommand('game join', accepts: isGameJoinReply);
     final joined = parseGameJoined(line);
-    if (joined != null) return joined.game;
+    if (joined != null && joined.game.id == id) return joined.game;
     if (line == unknownCommandReply) {
       throw BlePushException(unknownCommandReply);
     }
     if (line.startsWith('$gameErrorPrefix ')) {
       throw BlePushException(gameErrorReason(line));
     }
-    throw FormatException('unexpected game join reply: $line');
+    throw const FormatException('unexpected game join reply');
   }
 
   /// The round the mirror is running, or null when there is none — including
@@ -626,28 +711,6 @@ class BleSession {
       throw BlePushException(gameErrorReason(line));
     }
     throw FormatException('unexpected game session reply: $line');
-  }
-
-  /// The campaign progression the mirror holds: the course a live campaign
-  /// session is on (0 when none is) and the highest course it has unlocked.
-  /// The unlock lives on the mirror, so this reads it back after a power cycle
-  /// or a fresh connect. Served even while the mirror is idle, so a caller can
-  /// learn what it may start before starting anything.
-  ///
-  /// Returns null when the firmware does not answer the command (an older
-  /// build that has no campaign), which the caller reads as "this device
-  /// cannot tell me". Throws [BlePushException] on a device rejection and
-  /// [FormatException] on an unparseable reply.
-  Future<MirrorGameProgress?> gameProgress() async {
-    final line = await _gameCommand('game progress jumpman',
-        accepts: isGameProgressReply);
-    final progress = parseGameProgress(line);
-    if (progress != null) return progress;
-    if (line == unknownCommandReply) return null;
-    if (line.startsWith('$gameErrorPrefix ')) {
-      throw BlePushException(gameErrorReason(line));
-    }
-    throw FormatException('unexpected game progress reply: $line');
   }
 
   /// Stop the running game. "game stopped" and "game error no game" both mean
@@ -691,7 +754,7 @@ class BleSession {
   /// failures are swallowed here.
   Future<void> sendGameInput(List<int> values) async {
     final w = _gameIn;
-    if (w == null) return;
+    if (w == null || !isLive) return;
     try {
       await w.write(encodeGameInput(values), withoutResponse: true);
     } catch (_) {
@@ -851,13 +914,18 @@ class BleSession {
   }
 
   Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
     await _notifySub?.cancel();
     _notifySub = null;
-    await _statusController.close();
+    // A paused consumer must not postpone the physical disconnect.
+    unawaited(_statusController.close());
     try {
-      await _device.disconnect();
+      if (_device.isConnected) await _device.disconnect();
     } on Exception {
       // The device may already be gone; nothing to do.
+    } finally {
+      _openDevices.remove(_device.remoteId);
     }
   }
 }

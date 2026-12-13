@@ -24,6 +24,9 @@ import 'package:mirror_designer/src/services/mirror_devices.dart';
 import 'package:mirror_designer/src/services/mirror_display.dart';
 import 'package:mirror_designer/src/services/mirror_discovery.dart';
 import 'package:mirror_designer/src/services/mirror_lan.dart';
+import 'package:mirror_designer/src/services/mirror_owner.dart';
+
+import 'support/test_owners.dart';
 
 /// Temp directories to remove after each test.
 final List<Directory> _temps = <Directory>[];
@@ -86,6 +89,8 @@ class _Session extends Fake implements BleSession {
 
   /// The identity the mirror reports, null for firmware without `get device`.
   String? firmwareId;
+  @override
+  String get ownerId => firmwareId ?? 'aaaa00000001';
   int displayApi = 1;
   DisplayMode? mode = DisplayMode.clock;
   DisplayMode? baseMode = DisplayMode.clock;
@@ -197,6 +202,8 @@ class _Connection extends MirrorConnection {
     required String id,
     required String name,
     Duration timeout = const Duration(seconds: 35),
+    String? expectedOwnerId,
+    OwnerCheckPrompt? verifyOwner,
   }) async {
     connects.add(id);
     final failure = connectError;
@@ -255,7 +262,7 @@ class _Counters {
 
 /// The LAN client, with per-endpoint scripted answers.
 class _Lan extends MirrorLan {
-  _Lan(this.endpoint, this.counters) : super(endpoint);
+  _Lan(this.endpoint, this.counters) : super(endpoint, ownerId: null);
 
   final String endpoint;
   final _Counters counters;
@@ -362,13 +369,16 @@ class _Lan extends MirrorLan {
 
 /// A registry wired to fakes, plus a fake clock.
 class _Fixture {
-  _Fixture({Directory? directory, DateTime? start})
-      : clock = start ?? DateTime.utc(2026, 9, 20, 12) {
+  _Fixture({Directory? directory, DateTime? start, TestOwners? owners})
+      : owners = owners ?? TestOwners(),
+        clock = start ?? DateTime.utc(2026, 9, 20, 12) {
     dir = directory ?? Directory.systemTemp.createTempSync('mirror-devices');
     if (directory == null) _temps.add(dir);
     registry = MirrorDevices(
       connectionFactory: radio.call,
       lanFactory: lan,
+      readOwner: this.owners.read,
+      forgetOwner: this.owners.forget,
       browse: browse,
       scan: scan,
       ensureBleReady: () async {},
@@ -378,6 +388,7 @@ class _Fixture {
   }
 
   late final Directory dir;
+  final TestOwners owners;
   late final MirrorDevices registry;
   final _Radio radio = _Radio();
   final _Counters counters = _Counters();
@@ -391,9 +402,9 @@ class _Fixture {
 
   /// A further registry over the same prefs and preview directory: the
   /// relaunch case.
-  _Fixture reload() => _Fixture(directory: dir, start: clock);
+  _Fixture reload() => _Fixture(directory: dir, start: clock, owners: owners);
 
-  MirrorLan lan(String endpoint) {
+  MirrorLan lan(String endpoint, String ownerId) {
     endpoints.add(endpoint);
     return lans.putIfAbsent(endpoint, () => _Lan(endpoint, counters));
   }
@@ -402,6 +413,13 @@ class _Fixture {
         endpoint,
         () => _Lan(endpoint, counters),
       );
+
+  /// Simulate selecting a previously enrolled owner in Add address.
+  Future<MirrorDevice> addLan(String host, int port) {
+    final id = lanAt('$host:$port').statusBody?.call().id;
+    if (id != null) owners.enroll(id);
+    return registry.addLan(host, port, pairedId: id);
+  }
 
   Stream<LanDevice> browse(
       {Duration timeout = const Duration(seconds: 5)}) async* {
@@ -530,7 +548,7 @@ void main() {
     await fixture.registry.load();
 
     expect(fixture.registry.devices.single.key, 'lan:10.0.0.1:80');
-    expect(fixture.registry.devices.single.port, 80);
+    expect(fixture.registry.devices.single.port, mirrorHttpsPort);
     expect(fixture.registry.warning, isNotNull);
     fixture.registry.dispose();
   });
@@ -543,7 +561,7 @@ void main() {
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
     lan.frameBody = mirrorFrame(sequence: 41, rgb: pattern(3));
 
-    final device = await fixture.registry.addLan('127.0.0.1', 8080);
+    final device = await fixture.addLan('127.0.0.1', 8080);
     await fixture.registry.refresh(device, includeFrame: true);
     await pumpEventQueue();
     await fixture.registry.saveMetadata(device);
@@ -575,13 +593,13 @@ void main() {
   test('two mirrors with the same name stay separate and isolated', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    fixture.lanAt('10.0.0.1:80').statusBody =
+    fixture.lanAt('10.0.0.1:443').statusBody =
         () => mirrorStatus(id: 'aaaa00000001', name: 'Hall mirror');
-    fixture.lanAt('10.0.0.2:80').statusBody =
+    fixture.lanAt('10.0.0.2:443').statusBody =
         () => mirrorStatus(id: 'bbbb00000002', name: 'Hall mirror');
 
-    final first = await fixture.registry.addLan('10.0.0.1', 80);
-    final second = await fixture.registry.addLan('10.0.0.2', 80);
+    final first = await fixture.addLan('10.0.0.1', 443);
+    final second = await fixture.addLan('10.0.0.2', 443);
 
     expect(fixture.registry.devices.length, 2,
         reason: 'a name is not an identity');
@@ -590,8 +608,8 @@ void main() {
     expect(first.key, isNot(second.key));
 
     await fixture.registry.setMode(second, DisplayMode.picture);
-    expect(fixture.lanAt('10.0.0.2:80').lastMode, DisplayMode.picture);
-    expect(fixture.lanAt('10.0.0.1:80').modeCalls, 0,
+    expect(fixture.lanAt('10.0.0.2:443').lastMode, DisplayMode.picture);
+    expect(fixture.lanAt('10.0.0.1:443').modeCalls, 0,
         reason: 'only the tile that was tapped changed');
     fixture.registry.dispose();
   });
@@ -602,7 +620,7 @@ void main() {
     await fixture.registry.load();
     fixture.lanAt('127.0.0.1:8080').statusBody =
         () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
-    final lanRecord = await fixture.registry.addLan('127.0.0.1', 8080);
+    final lanRecord = await fixture.addLan('127.0.0.1', 8080);
     expect(fixture.registry.devices.length, 1);
     final candidateIndex = fixture.radio.created.length;
 
@@ -637,15 +655,15 @@ void main() {
     expect(bleRecord.key, 'ble:REMOTE-1');
     expect(bleRecord.endpoint, isNull);
 
-    fixture.lanAt('10.0.0.7:80').statusBody =
+    fixture.lanAt('10.0.0.7:443').statusBody =
         () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
-    final survivor = await fixture.registry.addLan('10.0.0.7', 80);
+    final survivor = await fixture.addLan('10.0.0.7', 443);
 
     expect(fixture.registry.devices.length, 1);
     expect(identical(survivor, bleRecord), isTrue,
         reason: 'the earlier record wins, so a held reference still works');
     expect(survivor.key, 'ble:REMOTE-1');
-    expect(survivor.endpoint, '10.0.0.7:80');
+    expect(survivor.endpoint, '10.0.0.7:443');
     expect(survivor.bleConnected, isTrue,
         reason: 'the live Bluetooth link was not disturbed by the merge');
     fixture.registry.dispose();
@@ -654,9 +672,9 @@ void main() {
   test('an address reused by another mirror can never be written to', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     expect(device.lanReachable, isTrue);
 
     // The address answers as different hardware now (DHCP handed it on).
@@ -671,7 +689,7 @@ void main() {
     expect(device.endpoint, isNull);
     expect(device.lanReachable, isFalse);
     expect(device.error, isNotNull);
-    expect(fixture.registry.devices.single.key, 'lan:10.0.0.1:80',
+    expect(fixture.registry.devices.single.key, 'lan:10.0.0.1:443',
         reason: 'the record survives with its history and preview');
     fixture.registry.dispose();
   });
@@ -680,9 +698,9 @@ void main() {
       () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    fixture.lanAt('10.0.0.1:80').statusBody =
+    fixture.lanAt('10.0.0.1:443').statusBody =
         () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     fixture.radio.unbound = 'cccc00000003'; // the wrong hardware answers
     final session = _Session(firmwareId: 'cccc00000003');
     fixture.radio.created.first.adopt(session);
@@ -699,9 +717,9 @@ void main() {
   test('Wi-Fi reachability and the Bluetooth link are independent', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     expect(device.lanReachable, isTrue);
 
     // Wi-Fi goes away; the Bluetooth link is still live.
@@ -726,10 +744,10 @@ void main() {
   test('a failed frame fetch leaves the last actual frame alone', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001');
     lan.frameBody = mirrorFrame(sequence: 7, rgb: pattern(1));
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     await fixture.registry.refresh(device, includeFrame: true);
     final at = device.frameAt;
     expect(device.frame!.sequence, 7);
@@ -764,9 +782,9 @@ void main() {
   test('firmware without the display API is never asked for a frame', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001', displayApi: 0);
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     await fixture.registry.refresh(device, includeFrame: true);
 
     expect(device.supportsDisplay, isFalse);
@@ -781,7 +799,7 @@ void main() {
     final lan = fixture.lanAt('127.0.0.1:8081');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001', ip: '10.0.0.9');
 
-    final device = await fixture.registry.addLan('127.0.0.1', 8081);
+    final device = await fixture.addLan('127.0.0.1', 8081);
 
     expect(device.id, 'aaaa00000001',
         reason: 'the client built for 127.0.0.1:8081 answered');
@@ -792,17 +810,19 @@ void main() {
     fixture.registry.dispose();
   });
 
-  test('discovery adds only addresses that identify as mirrors', () async {
+  test('discovery can locate an enrolled mirror but cannot add another', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
+    fixture.radio.byRemoteId['REMOTE-1'] = 'aaaa00000001';
+    await fixture.registry.addBle(fixture.entry('REMOTE-1'));
     fixture.advertised.addAll(<LanDevice>[
-      LanDevice('10.0.0.1', 80),
-      LanDevice('10.0.0.2', 80),
+      LanDevice('10.0.0.1', 443, id: 'aaaa00000001'),
+      LanDevice('10.0.0.2', 443, id: 'bbbb00000002'),
     ]);
-    fixture.lanAt('10.0.0.1:80').statusBody =
+    fixture.lanAt('10.0.0.1:443').statusBody =
         () => mirrorStatus(id: 'aaaa00000001', name: 'Kitchen');
-    fixture.lanAt('10.0.0.2:80').statusError =
-        MirrorApiException('could not reach 10.0.0.2');
+    final unknown = fixture.lanAt('10.0.0.2:443')
+      ..statusBody = () => mirrorStatus(id: 'bbbb00000002');
 
     await Future.wait(<Future<void>>[
       fixture.registry.refreshDiscovery(),
@@ -811,7 +831,8 @@ void main() {
 
     expect(fixture.browseRuns, 1, reason: 'no overlapping discovery runs');
     expect(fixture.registry.devices.map((d) => d.key),
-        <String>['lan:10.0.0.1:80']);
+        <String>['ble:REMOTE-1']);
+    expect(unknown.statusCalls, 0);
     expect(fixture.registry.devices.single.name, 'Kitchen');
     expect(fixture.registry.discoveryError, isNull);
 
@@ -823,19 +844,71 @@ void main() {
     fixture.registry.dispose();
   });
 
-  test('a mirror that reports no name is not named after its address',
-      () async {
+  test('typing a known address does not select its stored owner grant', () async {
+    final f = _Fixture();
+    addTearDown(f.registry.dispose);
+    await f.registry.load();
+    final lan = f.lanAt('10.0.0.1:443')
+      ..statusBody = () => mirrorStatus(id: 'aaaa00000001');
+    await f.addLan('10.0.0.1', 443);
+    final before = lan.statusCalls;
+    await expectLater(f.registry.addLan('10.0.0.1', 443),
+        throwsA(isA<MirrorRegistryException>()));
+    expect(lan.statusCalls, before);
+  });
+
+  test('a refused new address cannot redirect a selected mirror’s layout', () async {
+    final f = _Fixture();
+    addTearDown(f.registry.dispose);
+    await f.registry.load();
+    final saved = f.lanAt('10.0.0.1:443')
+      ..statusBody = () => mirrorStatus(id: 'aaaa00000001');
+    final device = await f.addLan('10.0.0.1', 443);
+    final other = f.lanAt('10.0.0.2:443')
+      ..statusBody = () => mirrorStatus(id: 'bbbb00000002');
+    await f.addLan('10.0.0.2', 443);
+    await expectLater(f.registry.addLan('10.0.0.2', 443, pairedId: device.id),
+        throwsA(isA<MirrorRegistryException>()));
+    await f.registry.sendLayout(device, '{"name":"private"}');
+    expect(saved.putCalls, 1);
+    expect(other.putCalls, 0);
+    expect(device.endpoint, '10.0.0.1:443');
+  });
+
+  test('a private preview cannot be reopened without its local owner grant', () async {
+    final f = _Fixture();
+    addTearDown(f.registry.dispose);
+    await f.registry.load();
+    f.lanAt('10.0.0.1:443').statusBody = () => mirrorStatus(id: 'aaaa00000001');
+    final device = await f.addLan('10.0.0.1', 443);
+    await f.registry.refresh(device, includeFrame: true);
+    await f.registry.saveMetadata(device);
+    expect(f.dir.listSync().whereType<File>(), isNotEmpty);
+    await f.owners.forget(device.id!);
+
+    final reopened = f.reload();
+    addTearDown(reopened.registry.dispose);
+    await reopened.registry.load();
+    expect(reopened.registry.devices.single.frame, isNull);
+    expect(reopened.registry.devices.single.frameAt, isNull);
+    expect(f.dir.listSync().whereType<File>(), isEmpty);
+  });
+
+  test('an unpaired address cannot read a frame or accept a picture', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    fixture.advertised.add(LanDevice('10.0.0.9', 80));
-    // Firmware from before the identity fields: /api/status describes a panel
-    // but carries no id and no name.
-    fixture.lanAt('10.0.0.9:80').statusBody = () => mirrorStatus();
+    final device = await fixture.registry.addLan('10.0.0.9', 443);
+    final lan = fixture.lanAt('10.0.0.9:443')
+      ..statusBody = () => mirrorStatus(id: 'aaaa00000001', name: 'Untrusted');
+    await fixture.registry.refresh(device, includeFrame: true);
+    await expectLater(fixture.registry.uploadPicture(device, pattern(), width: 64, height: 32),
+        throwsA(isA<MirrorRegistryException>()));
+    expect(lan.statusCalls, 0);
+    expect(lan.frameCalls, 0);
+    expect(lan.uploadCalls, 0);
+    expect(device.id, isNull);
 
-    await fixture.registry.refreshDiscovery();
-
-    final device = fixture.registry.devices.single;
-    expect(device.endpoint, '10.0.0.9:80');
+    expect(device.endpoint, '10.0.0.9:443');
     expect(device.name, isEmpty,
         reason: 'a device that has not said what it is called has no name');
     expect(device.displayName, MirrorDevice.unnamedLabel,
@@ -848,10 +921,11 @@ void main() {
       () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       MirrorDevices.storeKey: jsonEncode(<String, Object>{
-        'version': 1,
+        'version': 2,
         'devices': <Object?>[
           <String, Object?>{
             'key': 'lan:127.0.0.1:80',
+            'id': 'aaaa00000001',
             'name': '192.168.4.1',
             'host': '127.0.0.1',
             'port': 80,
@@ -875,7 +949,7 @@ void main() {
       expect(device.displayName, MirrorDevice.unnamedLabel, reason: device.key);
     }
 
-    fixture.lanAt('127.0.0.1:80').statusBody =
+    fixture.lanAt('127.0.0.1:443').statusBody =
         () => mirrorStatus(id: 'aaaa00000001', name: 'Twirling Elephant');
     await fixture.registry.refresh(fixture.registry.devices.first);
 
@@ -884,22 +958,22 @@ void main() {
     fixture.registry.dispose();
   });
 
-  test('pairing names a record from the mirror’s own advertisement', () async {
+  test('pairing names a record from verified config, not the advertisement', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
     // Firmware that answers a status without a name: nothing to list the
     // record under until the mirror says what it is called.
-    fixture.lanAt('10.0.0.1:80').statusBody =
+    fixture.lanAt('10.0.0.1:443').statusBody =
         () => mirrorStatus(id: 'aaaa00000001');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     expect(device.name, isEmpty);
 
     fixture.radio.byRemoteId['REMOTE-1'] = 'aaaa00000001';
+    fixture.radio.created.first.configName = 'Dashing Dolphin';
     await fixture.registry
-        .attachBle(device, fixture.entry('REMOTE-1', name: 'Dashing Dolphin'));
+        .attachBle(device, fixture.entry('REMOTE-1', name: 'Untrusted label'));
 
-    expect(device.name, 'Dashing Dolphin',
-        reason: 'the advertised name is the mirror’s own, not an address');
+    expect(device.name, 'Dashing Dolphin');
     expect(device.displayName, 'Dashing Dolphin');
     fixture.registry.dispose();
   });
@@ -932,7 +1006,7 @@ void main() {
     // name, because that firmware never reported one.
     SharedPreferences.setMockInitialValues(<String, Object>{
       MirrorDevices.storeKey: jsonEncode(<String, Object>{
-        'version': 1,
+        'version': 2,
         'devices': <Object?>[
           <String, Object?>{
             'key': 'lan:192.168.4.1:80',
@@ -947,8 +1021,8 @@ void main() {
     });
     final fixture = _Fixture();
     await fixture.registry.load();
-    fixture.advertised.add(LanDevice('10.0.0.9', 80));
-    fixture.lanAt('10.0.0.9:80').statusBody =
+    fixture.advertised.add(LanDevice('10.0.0.9', 443, id: 'aaaa00000001'));
+    fixture.lanAt('10.0.0.9:443').statusBody =
         () => mirrorStatus(id: 'aaaa00000001', name: 'Twirling Elephant');
 
     await fixture.registry.refreshDiscovery();
@@ -956,19 +1030,14 @@ void main() {
     final device = fixture.registry.devices.single;
     expect(device.key, 'lan:192.168.4.1:80',
         reason: 'the record that already knew the hardware is the one kept');
-    expect(device.endpoint, '10.0.0.9:80',
+    expect(device.endpoint, '10.0.0.9:443',
         reason: 'the merge moves the record onto the address that answered');
     expect(device.name, 'Twirling Elephant',
         reason: 'the name travels with the merge, or the tile stays unnamed');
     fixture.registry.dispose();
   });
 
-  test('a mirror says which Bluetooth record is its own, and the two fold',
-      () async {
-    // The Bluetooth record a scan made, before its identity was confirmed: no
-    // firmware id, so nothing else in the registry can match it to the mirror
-    // discovered later on the LAN — except the mirror saying which Bluetooth
-    // address is behind its Wi-Fi identity.
+  test('a claimed BLE address cannot enroll or merge an unpaired mirror', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       MirrorDevices.storeKey: jsonEncode(<String, Object>{
         'version': 1,
@@ -985,20 +1054,18 @@ void main() {
     });
     final fixture = _Fixture();
     await fixture.registry.load();
-    fixture.advertised.add(LanDevice('10.0.0.9', 80,
-        name: 'Twirling Elephant', bleAddress: '30:30:F9:18:36:56'));
-    fixture.lanAt('10.0.0.9:80').statusBody =
+    fixture.advertised.add(LanDevice('10.0.0.9', 443,
+        id: '3030f9183654', bleAddress: '30:30:F9:18:36:56'));
+    fixture.lanAt('10.0.0.9:443').statusBody =
         () => mirrorStatus(id: '3030f9183654', name: 'Twirling Elephant');
 
     await fixture.registry.refreshDiscovery();
 
     final device = fixture.registry.devices.single;
-    expect(device.key, 'ble:30:30:F9:18:36:56',
-        reason: 'the earlier record carries the identity now');
-    expect(device.id, '3030f9183654');
-    expect(device.endpoint, '10.0.0.9:80',
-        reason: 'the record moves onto the address the mirror answered on');
-    expect(device.name, 'Twirling Elephant');
+    expect(device.key, 'ble:30:30:F9:18:36:56');
+    expect(device.id, isNull);
+    expect(device.endpoint, isNull);
+    expect(fixture.endpoints, isEmpty);
     fixture.registry.dispose();
   });
 
@@ -1010,7 +1077,7 @@ void main() {
     // than one record standing for two mirrors.
     SharedPreferences.setMockInitialValues(<String, Object>{
       MirrorDevices.storeKey: jsonEncode(<String, Object>{
-        'version': 1,
+        'version': 2,
         'devices': <Object?>[
           <String, Object?>{
             'key': 'ble:30:30:F9:18:36:56',
@@ -1023,16 +1090,17 @@ void main() {
     });
     final fixture = _Fixture();
     await fixture.registry.load();
-    fixture.advertised.add(LanDevice('10.0.0.9', 80,
-        name: 'Kitchen mirror', bleAddress: '30:30:F9:18:36:56'));
-    fixture.lanAt('10.0.0.9:80').statusBody =
+    fixture.advertised.add(LanDevice('10.0.0.9', 443,
+        id: 'aaaaaaaaaaaa', bleAddress: '30:30:F9:18:36:56'));
+    fixture.lanAt('10.0.0.9:443').statusBody =
         () => mirrorStatus(id: 'bbbbbbbbbbbb', name: 'Kitchen mirror');
 
     await fixture.registry.refreshDiscovery();
 
-    expect(fixture.registry.devices, hasLength(2));
-    expect(fixture.registry.devices.map((d) => d.name),
-        containsAll(<String>['Hall mirror', 'Kitchen mirror']));
+    final device = fixture.registry.devices.single;
+    expect(device.name, 'Hall mirror');
+    expect(device.id, 'aaaaaaaaaaaa');
+    expect(device.endpoint, isNull);
     fixture.registry.dispose();
   });
 
@@ -1069,13 +1137,13 @@ void main() {
     final gate = Completer<void>();
     final devices = <MirrorDevice>[];
     for (var i = 0; i < 4; i++) {
-      final lan = fixture.lanAt('10.0.0.$i:80');
+      final lan = fixture.lanAt('10.0.0.$i:443');
       lan.statusBody = () => mirrorStatus(id: 'aaaa0000000$i');
-      devices.add(await fixture.registry.addLan('10.0.0.$i', 80));
+      devices.add(await fixture.addLan('10.0.0.$i', 443));
     }
     // Only now: the adds above refresh, and a closed gate would hold them.
     for (var i = 0; i < 4; i++) {
-      fixture.lanAt('10.0.0.$i:80').statusGate = gate;
+      fixture.lanAt('10.0.0.$i:443').statusGate = gate;
     }
     fixture.counters.peak = 0;
 
@@ -1098,9 +1166,9 @@ void main() {
       () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     final gate = Completer<void>();
     lan.statusGate = gate;
     final callsBefore = lan.statusCalls;
@@ -1276,9 +1344,9 @@ void main() {
       () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
 
     fixture.radio.byRemoteId['REMOTE-9'] = 'cccc00000003'; // a different mirror
     await expectLater(
@@ -1297,7 +1365,7 @@ void main() {
       () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(
           id: 'aaaa00000001',
           mode: lan.uploadCalls > 0 ? DisplayMode.picture : DisplayMode.clock,
@@ -1305,7 +1373,7 @@ void main() {
               lan.uploadCalls > 0 ? DisplayMode.picture : DisplayMode.clock,
           pictureReady: lan.uploadCalls > 0,
         );
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     final rgb = pattern(9);
 
     final result = await fixture.registry.uploadPicture(
@@ -1331,9 +1399,9 @@ void main() {
   test('upload refuses a panel that changed shape before sending', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
 
     await expectLater(
       fixture.registry.uploadPicture(device, pattern(), width: 80, height: 40),
@@ -1366,9 +1434,9 @@ void main() {
       () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     lan.uploadError =
         MirrorApiException('panel dimensions changed', statusCode: 409);
 
@@ -1392,9 +1460,9 @@ void main() {
   test('the preview cache is written at most once every 30 seconds', () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
 
     /// The timestamp the document claims for the cached bytes.
     Future<DateTime?> savedFrameAt() async {
@@ -1410,13 +1478,13 @@ void main() {
     final start = fixture.clock;
     lan.frameBody = mirrorFrame(sequence: 1, rgb: pattern(1));
     await fixture.registry.refresh(device, includeFrame: true);
-    await pumpEventQueue();
+    await device.pendingPreviewWrite;
     expect(await savedFrameAt(), start);
 
     fixture.clock = start.add(const Duration(seconds: 5));
     lan.frameBody = mirrorFrame(sequence: 2, rgb: pattern(2));
     await fixture.registry.refresh(device, includeFrame: true);
-    await pumpEventQueue();
+    await device.pendingPreviewWrite;
     expect(device.frame!.sequence, 2,
         reason: 'the tile shows the newest frame');
     expect(device.frameAt, fixture.clock);
@@ -1426,7 +1494,7 @@ void main() {
     fixture.clock = start.add(const Duration(seconds: 35));
     lan.frameBody = mirrorFrame(sequence: 3, rgb: pattern(3));
     await fixture.registry.refresh(device, includeFrame: true);
-    await pumpEventQueue();
+    await device.pendingPreviewWrite;
     expect(await savedFrameAt(), fixture.clock);
 
     final reloaded = fixture.reload();
@@ -1444,9 +1512,9 @@ void main() {
       () async {
     final fixture = _Fixture();
     await fixture.registry.load();
-    final lan = fixture.lanAt('10.0.0.1:80');
+    final lan = fixture.lanAt('10.0.0.1:443');
     lan.statusBody = () => mirrorStatus(id: 'aaaa00000001');
-    final device = await fixture.registry.addLan('10.0.0.1', 80);
+    final device = await fixture.addLan('10.0.0.1', 443);
     await fixture.registry.refresh(device, includeFrame: true);
     await pumpEventQueue();
     await fixture.registry.saveMetadata(device);
@@ -1455,6 +1523,7 @@ void main() {
     expect(previews, isNotEmpty, reason: 'the preview was cached');
 
     await fixture.registry.remove(device);
+    expect(await fixture.owners.read('aaaa00000001'), isNull);
     expect(fixture.registry.devices, isEmpty);
     expect(fixture.radio.created.first.disposed, isTrue);
     expect(fixture.dir.listSync().whereType<File>(), isEmpty);
@@ -1471,7 +1540,7 @@ void main() {
     fixture.registry.dispose();
   });
 
-  test('two saved records for one mirror heal into one on load', () async {
+  test('legacy claims neither merge records nor restore private frames', () async {
     const key = 'ble:REMOTE-1';
     final name = base64Url.encode(utf8.encode(key)).replaceAll('=', '');
     // The Bluetooth record is the one carrying a preview; the LAN record was
@@ -1516,26 +1585,26 @@ void main() {
       }),
     });
     final fixture = _Fixture();
+    fixture.owners.enroll('aaaa00000001'); // Even a later pairing cannot vouch for old pixels.
     await File('${fixture.dir.path}/$name.frame').writeAsBytes(blePreview);
     await fixture.registry.load();
 
-    final device = fixture.registry.devices.single;
-    expect(device.key, 'lan:10.0.0.1:80',
-        reason: 'the earlier record is the one that survives');
-    expect(device.id, 'aaaa00000001');
-    expect(device.bleId, 'REMOTE-1', reason: 'the Bluetooth alias transfers');
-    expect(device.endpoint, '10.0.0.1:80');
-    expect(device.width, 64, reason: 'the known geometry transfers');
-    expect(device.flip180, isTrue);
-    expect(device.frame!.sequence, 5);
-    expect(device.frameAt, DateTime.utc(2026, 9, 20, 11));
-
-    final keptName =
-        base64Url.encode(utf8.encode('lan:10.0.0.1:80')).replaceAll('=', '');
-    final files = fixture.dir.listSync().whereType<File>().toList();
-    expect(
-        files.map((f) => f.uri.pathSegments.last), <String>['$keptName.frame'],
-        reason: 'the preview moved onto the surviving record');
+    expect(fixture.registry.devices, hasLength(2));
+    final lan = fixture.registry.devices.first;
+    final ble = fixture.registry.devices.last;
+    expect(lan.key, 'lan:10.0.0.1:80');
+    expect(lan.endpoint, '10.0.0.1:443');
+    expect(ble.width, 64);
+    expect(ble.flip180, isTrue);
+    for (final device in fixture.registry.devices) {
+      expect(device.id, isNull);
+      expect(device.frame, isNull);
+      expect(device.frameAt, isNull);
+    }
+    await fixture.registry.refresh(lan, includeFrame: true);
+    expect(fixture.endpoints, isEmpty, reason: 'a legacy id cannot select a bearer');
+    expect(fixture.dir.listSync().whereType<File>(), isEmpty,
+        reason: 'the old app accepted these pixels over unauthenticated HTTP');
     fixture.registry.dispose();
   });
 
@@ -1544,22 +1613,20 @@ void main() {
     await fixture.registry.load();
     fixture.radio.byRemoteId['REMOTE-1'] = 'aaaa00000001';
     final bleRecord = await fixture.registry.addBle(fixture.entry('REMOTE-1'));
-    final lan = fixture.lanAt('10.0.0.1:80');
-    lan.statusBody = () => mirrorStatus(name: 'Hall'); // identity not known yet
-    final lanRecord = await fixture.registry.addLan('10.0.0.1', 80);
+    final lan = fixture.lanAt('10.0.0.1:443');
+    final lanRecord = await fixture.registry.addLan('10.0.0.1', 443);
     expect(fixture.registry.devices.length, 2,
         reason: 'without an identity these are two records, not one device');
 
-    // The address now identifies as the mirror already known over Bluetooth;
-    // the refresh that discovers it must abandon the record it was started
-    // for, not keep polling it and not give it a tile.
-    lan.statusBody = () => mirrorStatus(id: 'aaaa00000001', name: 'Hall');
-    await fixture.registry.refresh(lanRecord, includeFrame: true);
+    // Confirm the same owner on the provisional record by explicit physical
+    // enrollment, never by accepting a status body from its unknown address.
+    fixture.radio.byRemoteId['REMOTE-2'] = 'aaaa00000001';
+    await fixture.registry.attachBle(lanRecord, fixture.entry('REMOTE-2'));
 
     expect(fixture.registry.devices.length, 1);
     expect(identical(fixture.registry.devices.single, bleRecord), isTrue);
     expect(identical(lanRecord.mergedInto, bleRecord), isTrue);
-    expect(bleRecord.endpoint, '10.0.0.1:80',
+    expect(bleRecord.endpoint, '10.0.0.1:443',
         reason: 'the address moves to the record that survived');
     expect(lan.frameCalls, 0,
         reason: 'a dropped record is not asked for a preview');
@@ -1576,12 +1643,12 @@ void main() {
       () async {
     final f = _Fixture();
     await f.registry.load();
-    final a = f.lanAt('10.0.0.1:80')
+    final a = f.lanAt('10.0.0.1:443')
       ..statusBody = () => mirrorStatus(id: 'aaaaaaaaaaaa', name: 'A');
-    final b = f.lanAt('10.0.0.2:80')
+    final b = f.lanAt('10.0.0.2:443')
       ..statusBody = () => mirrorStatus(id: 'bbbbbbbbbbbb', name: 'B');
-    final recordA = await f.registry.addLan('10.0.0.1', 80);
-    final recordB = await f.registry.addLan('10.0.0.2', 80);
+    final recordA = await f.addLan('10.0.0.1', 443);
+    final recordB = await f.addLan('10.0.0.2', 443);
     a.statusGate = Completer<void>();
     final read = f.registry.refresh(recordA, includeFrame: true);
     await Future<void>.delayed(Duration.zero);
@@ -1602,12 +1669,12 @@ void main() {
       () async {
     final f = _Fixture();
     await f.registry.load();
-    final a = f.lanAt('10.0.0.1:80')
+    final a = f.lanAt('10.0.0.1:443')
       ..statusBody = () => mirrorStatus(id: 'aaaaaaaaaaaa', name: 'A');
-    final b = f.lanAt('10.0.0.2:80')
+    final b = f.lanAt('10.0.0.2:443')
       ..statusBody = () => mirrorStatus(id: 'bbbbbbbbbbbb', name: 'B');
-    final recordA = await f.registry.addLan('10.0.0.1', 80);
-    final recordB = await f.registry.addLan('10.0.0.2', 80);
+    final recordA = await f.addLan('10.0.0.1', 443);
+    final recordB = await f.addLan('10.0.0.2', 443);
     await f.registry.activate(recordA);
     a.uploadGate = Completer<void>();
     final upload =
@@ -1630,9 +1697,9 @@ void main() {
       () async {
     final f = _Fixture();
     await f.registry.load();
-    final lan = f.lanAt('10.0.0.1:80')
+    final lan = f.lanAt('10.0.0.1:443')
       ..statusBody = () => mirrorStatus(id: 'aaaaaaaaaaaa');
-    final device = await f.registry.addLan('10.0.0.1', 80);
+    final device = await f.addLan('10.0.0.1', 443);
     lan.statusBody = () => mirrorStatus(displayApi: 0);
     await expectLater(f.registry.sendLayout(device, '{}'),
         throwsA(isA<MirrorRegistryException>()));
@@ -1645,9 +1712,9 @@ void main() {
       () async {
     final f = _Fixture();
     await f.registry.load();
-    final lan = f.lanAt('10.0.0.1:80')
+    final lan = f.lanAt('10.0.0.1:443')
       ..statusBody = () => mirrorStatus(id: 'aaaaaaaaaaaa');
-    final device = await f.registry.addLan('10.0.0.1', 80);
+    final device = await f.addLan('10.0.0.1', 443);
     lan.statusGate = Completer<void>();
     final send = f.registry.sendLayout(device, '{}');
     final checked = expectLater(send, throwsA(isA<MirrorRegistryException>()));
@@ -1662,7 +1729,7 @@ void main() {
   test('firmware update is unavailable without a live session', () async {
     final f = _Fixture();
     await f.registry.load();
-    final device = await f.registry.addLan('10.0.0.7', 80);
+    final device = await f.registry.addLan('10.0.0.7', 443);
     expect(device.canUpdateFirmware, isFalse);
     f.registry.dispose();
   });

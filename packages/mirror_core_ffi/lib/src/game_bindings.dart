@@ -23,9 +23,6 @@ typedef _DestroyD = void Function(_VoidPtr);
 typedef _GameOpenC = _VoidPtr Function(Pointer<Utf8>, Int, Int, Uint32, Int);
 typedef _GameOpenD = _VoidPtr Function(Pointer<Utf8>, int, int, int, int);
 
-typedef _StartCourseC = Int Function(_VoidPtr, Int, Int);
-typedef _StartCourseD = int Function(_VoidPtr, int, int);
-
 typedef _PtrToIntC = Int Function(_VoidPtr);
 typedef _PtrToIntD = int Function(_VoidPtr);
 
@@ -56,14 +53,7 @@ typedef _IntIntToStrD = Pointer<Utf8> Function(int, int);
 typedef _IntIntToIntC = Int Function(Int, Int);
 typedef _IntIntToIntD = int Function(int, int);
 
-typedef _SetLevelC = Int Function(Pointer<Utf8>, Pointer<Uint8>, Int);
-typedef _SetLevelD = int Function(Pointer<Utf8>, Pointer<Uint8>, int);
-
-typedef _StateIntC = Int Function(_VoidPtr, Pointer<Utf8>);
-typedef _StateIntD = int Function(_VoidPtr, Pointer<Utf8>);
-
-/// Thrown when the game symbols are missing, which means the CMake build did
-/// not compile gamekit/ into the shared library.
+/// Thrown when the native game library or its game symbols are unavailable.
 class GameLibraryException implements Exception {
   final String message;
   GameLibraryException(this.message);
@@ -87,12 +77,6 @@ class GameBindings {
             'ml_game_control_type'),
         gameOpen = lib.lookupFunction<_GameOpenC, _GameOpenD>('ml_game_open'),
         gameClose = lib.lookupFunction<_DestroyC, _DestroyD>('ml_game_close'),
-        gameStartCourse = lib.lookupFunction<_StartCourseC, _StartCourseD>(
-            'ml_game_start_course'),
-        gameCourse =
-            lib.lookupFunction<_PtrToIntC, _PtrToIntD>('ml_game_course'),
-        gameUnlocked =
-            lib.lookupFunction<_PtrToIntC, _PtrToIntD>('ml_game_unlocked'),
         gameWidth = lib.lookupFunction<_PtrToIntC, _PtrToIntD>('ml_game_width'),
         gameHeight =
             lib.lookupFunction<_PtrToIntC, _PtrToIntD>('ml_game_height'),
@@ -104,11 +88,7 @@ class GameBindings {
         gameRenderRgba = lib
             .lookupFunction<_PtrToUint8C, _PtrToUint8D>('ml_game_render_rgba'),
         gameRgbaSize =
-            lib.lookupFunction<_PtrToIntC, _PtrToIntD>('ml_game_rgba_size'),
-        gameSetLevel =
-            lib.lookupFunction<_SetLevelC, _SetLevelD>('ml_game_set_level'),
-        gameStateInt =
-            lib.lookupFunction<_StateIntC, _StateIntD>('ml_game_state_int');
+            lib.lookupFunction<_PtrToIntC, _PtrToIntD>('ml_game_rgba_size');
 
   final int Function() gameCount;
   final Pointer<Utf8> Function(int) gameId;
@@ -119,9 +99,6 @@ class GameBindings {
   final int Function(int, int) gameControlType;
   final _VoidPtr Function(Pointer<Utf8>, int, int, int, int) gameOpen;
   final void Function(_VoidPtr) gameClose;
-  final int Function(_VoidPtr, int, int) gameStartCourse;
-  final int Function(_VoidPtr) gameCourse;
-  final int Function(_VoidPtr) gameUnlocked;
   final int Function(_VoidPtr) gameWidth;
   final int Function(_VoidPtr) gameHeight;
   final int Function(_VoidPtr) gameTick;
@@ -131,11 +108,6 @@ class GameBindings {
   final Pointer<Uint8> Function(_VoidPtr) gameRenderRgba;
   final int Function(_VoidPtr) gameRgbaSize;
 
-  /// The authoring calls: a build without ML_GAME_AUTHORING still exports both,
-  /// answering 0 and -1. See [GameEngine.setLevel] and [GameEngine.stateInt].
-  final int Function(Pointer<Utf8>, Pointer<Uint8>, int) gameSetLevel;
-  final int Function(_VoidPtr, Pointer<Utf8>) gameStateInt;
-
   static GameBindings? _instance;
 
   /// Opens the same library the layout engine uses, once per process.
@@ -143,26 +115,25 @@ class GameBindings {
     final existing = _instance;
     if (existing != null) return existing;
 
-    DynamicLibrary lib;
-    if (Platform.isIOS || Platform.isMacOS) {
-      lib = DynamicLibrary.process();
-    } else if (Platform.isAndroid || Platform.isLinux) {
-      lib = DynamicLibrary.open('libmirror_core_ffi.so');
-    } else if (Platform.isWindows) {
-      lib = DynamicLibrary.open('mirror_core_ffi.dll');
-    } else {
-      throw GameLibraryException(
-        '${Platform.operatingSystem} is not supported for games.',
-      );
-    }
-
     try {
+      final DynamicLibrary lib;
+      if (Platform.isIOS || Platform.isMacOS) {
+        lib = DynamicLibrary.process();
+      } else if (Platform.isAndroid || Platform.isLinux) {
+        lib = DynamicLibrary.open('libmirror_core_ffi.so');
+      } else if (Platform.isWindows) {
+        lib = DynamicLibrary.open('mirror_core_ffi.dll');
+      } else {
+        throw GameLibraryException(
+          '${Platform.operatingSystem} is not supported for games.',
+        );
+      }
       final created = GameBindings._(lib);
       _instance = created;
       return created;
     } on ArgumentError catch (e) {
       throw GameLibraryException(
-        'The game symbols are missing from the native library ($e). '
+        'Cannot load the native game library or its symbols ($e). '
         'Rebuild it: gamekit/ must be compiled into the shared library.',
       );
     }

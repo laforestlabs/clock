@@ -1,6 +1,7 @@
 /* Private registry linked before libmirrorcore.a. The consumer, chooser and
  * blitter are real; only the font inputs differ from the shipped registry. */
 #include <stdio.h>
+#include <string.h>
 
 #include "mirror/render.h"
 
@@ -34,33 +35,51 @@ int main(void)
     ml_rgb pixels[20*4];
     ml_canvas frame;
     ml_canvas_init(&frame, 20, 4, pixels);
-    /* None of these faces carries the day suffix: that shape must be blank. */
-    const int remaining[] = {11*3600 + 11*60 + 11, 11*3600 + 11*60 + 19, 86400};
-    for (int i = 0; i < 3; i++) {
-        m.now.epoch_s = w.until_s - remaining[i];
-        m.now.second = (int)(m.now.epoch_s % 60);
+    enum { start = 11*3600 + 11*60 + 11 };
+    /* No face carries the day suffix or '!'. Only the digit-free literal
+     * format may select C, which would silently drop a zero from any time. */
+    const struct { int seconds; const char *format; const ml_font *want; const char *text; } cases[] = {
+        {start, NULL, &a, "11:11:11"}, {start+8, NULL, &a, "11:11:19"}, {86400, NULL, NULL, ""},
+        {start, "%H:%M:%S", &a, "11:11:11"}, {start+8, "%H:%M:%S", &a, "11:11:19"},
+        {start, ":", &c, ":"}, {start, "%S!", NULL, ""}
+    };
+    for (size_t i = 0; i < sizeof(cases)/sizeof(cases[0]); i++) {
+        const int seconds = cases[i].seconds;
+        if (cases[i].format) {
+            w.type = ML_W_CLOCK;
+            strcpy(w.format, cases[i].format);
+            m.now.hour = seconds / 3600;
+            m.now.minute = seconds / 60 % 60;
+            m.now.second = seconds % 60;
+        } else {
+            w.type = ML_W_COUNTDOWN;
+            m.now.epoch_s = w.until_s - seconds;
+            m.now.second = (int)(m.now.epoch_s % 60);
+        }
         int scale = 0;
         const ml_font *f = ml_widget_resolve_font(&w, &m, &scale);
-        if (i < 2 ? (f != &a || scale != ML_SCALE_1X) : f != NULL) {
-            fprintf(stderr, "countdown Auto: %d seconds selected %s/%d\n",
-                    remaining[i], f ? f->name : "(none)", scale);
+        if (f != cases[i].want || (f && scale != ML_SCALE_1X)) {
+            fprintf(stderr, "Auto %s at %d seconds: selected %s/%d\n",
+                    cases[i].format ? cases[i].format : "countdown", seconds, f ? f->name : "(none)", scale);
             return 1;
         }
         ml_canvas_clear(&frame, ml_black);
         ml_render_widget(&w, &m, &frame);
+        const int len = (int)strlen(cases[i].text);
         for (int y = 0; y < frame.h; y++) {
             for (int x = 0; x < frame.w; x++) {
-                const int row = (i == 1 && x == 14) ? 2 : 0;
-                const int value = i < 2 && x <= 14 && x % 2 == 0 && y == row ? 255 : 0;
+                const int ch = x / 2;
+                const int value = !(x % 2) && ch < len &&
+                    (cases[i].want == &c || y == (cases[i].text[ch] == '9' ? 2 : 0)) ? 255 : 0;
                 const ml_rgb p = ml_canvas_get(&frame, x, y);
                 if (p.r != value || p.g != value || p.b != value) {
-                    fprintf(stderr, "countdown Auto: %d seconds, wrong pixel (%d,%d)\n",
-                            remaining[i], x, y);
+                    fprintf(stderr, "Auto %s at %d seconds: wrong pixel (%d,%d)\n",
+                            cases[i].format ? cases[i].format : "countdown", seconds, x, y);
                     return 1;
                 }
             }
         }
     }
-    puts("countdown Auto: repertoire ink, missing zero and unsupported day shape passed");
+    puts("clock/countdown Auto: repertoire ink, missing zero and literal coverage passed");
     return 0;
 }

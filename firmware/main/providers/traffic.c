@@ -91,7 +91,8 @@ static esp_err_t traffic_refresh(void)
 
     int status = 0;
     size_t len = 0;
-    esp_err_t err = http_get(url, NULL, s_body, RESPONSE_CAP, &len, &status, 10000);
+    esp_err_t err = http_get(url, s_body, RESPONSE_CAP, &len, &status, 10000);
+    if (err == ESP_ERR_NOT_FINISHED) return err;
     if (err != ESP_OK) {
         int cls = NETLOG_ERR_CONNECT;
         if (err == ESP_ERR_NO_MEM)      cls = NETLOG_ERR_NOMEM;
@@ -151,10 +152,6 @@ static esp_err_t traffic_refresh(void)
     model_store_lock();
     model_store_locked()->traffic = t;
     model_store_unlock();
-
-    ESP_LOGI(TAG, "%s: %d min (%+d s), free flow %d min",
-             t.label[0] ? t.label : "route", (t.travel_s + 30) / 60, t.delay_s,
-             (t.free_flow_s + 30) / 60);
 
     netlog_record(NETLOG_EVT_TRAFFIC_FETCH_OK, wifi_rssi(), 0);
     return ESP_OK;

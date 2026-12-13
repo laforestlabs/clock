@@ -1,8 +1,7 @@
 /*
  * game_registry.c - the games compiled into this firmware build.
- * Same order as gamekit/ffi/game_ffi.c so the phone's "game list" matches
- * the app's simulation picker: rally, snake, tetris, breakout, invaders,
- * probe, racer, cave, maze, gallery, jumpman.
+ * The host CLI uses this list too. Its order matches the phone's simulation
+ * picker in gamekit/ffi/game_ffi.c.
  */
 #include <string.h>
 
@@ -10,27 +9,19 @@
 
 extern const ml_game_vt ml_game_rally;
 extern const ml_game_vt ml_game_snake;
-extern const ml_game_vt ml_game_tetris;
-extern const ml_game_vt ml_game_breakout;
-extern const ml_game_vt ml_game_invaders;
 extern const ml_game_vt ml_game_probe;
 extern const ml_game_vt ml_game_racer;
 extern const ml_game_vt ml_game_cave;
 extern const ml_game_vt ml_game_maze;
 extern const ml_game_vt ml_game_gallery;
-extern const ml_game_vt ml_game_jumpman;
 static const ml_game_vt *const k_games[] = {
     &ml_game_rally,
     &ml_game_snake,
-    &ml_game_tetris,
-    &ml_game_breakout,
-    &ml_game_invaders,
     &ml_game_probe,
     &ml_game_racer,
     &ml_game_cave,
     &ml_game_maze,
     &ml_game_gallery,
-    &ml_game_jumpman,
 };
 
 int ml_fw_game_count(void)

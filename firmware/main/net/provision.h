@@ -1,11 +1,4 @@
-/*
- * provision.h - captive-portal WiFi provisioning.
- *
- * The device has no compiled-in credentials. On first boot, or whenever the
- * saved network stops working, it creates its own access point and serves a
- * setup page at http://192.168.4.1 where the owner types their home WiFi
- * details. Those are stored in NVS and used from then on.
- */
+/* Station credentials, scans and results for authenticated owner BLE. */
 #ifndef MIRROR_PROVISION_H
 #define MIRROR_PROVISION_H
 
@@ -21,11 +14,9 @@ extern "C" {
 /* Load saved credentials from NVS. Must run after nvs_flash_init(). */
 esp_err_t provision_init(void);
 
-/* Boot entry. Either joins the saved network (opening the setup portal if it
- * cannot) or opens the portal directly when nothing is saved. */
+/* Start the station: join the saved network, or stay idle for a scan. */
 esp_err_t provision_start(void);
-/* How a scanned network authenticates. Drives both what the front-ends show
- * and whether the owner is expected to type a password. */
+/* How a scanned network authenticates, and whether it needs a password. */
 typedef enum {
     /* No encryption at all: joining needs no password. */
     PROVISION_SEC_OPEN = 0,
@@ -59,17 +50,13 @@ bool provision_has_creds(void);
  * pointer. */
 const char *provision_saved_ssid(void);
 
-/*
- * Parse {"ssid":"...","pass":"..."} and apply it: validate, persist, and
- * start the connect (same path as the portal's POST handler). The outcome
- * arrives asynchronously through the wifi-result callback. Returns
- * ESP_ERR_INVALID_ARG with a message in err on bad input, ESP_OK otherwise.
- */
+/* Validate and store the paired owner's Wi-Fi JSON and start the connection.
+ * On success the outcome arrives via wifi-result; an immediate failure
+ * returns an error and does not schedule a result. */
 esp_err_t provision_apply_json(const char *json, size_t len,
                                char *err, size_t errsz);
 
-/* Clear saved credentials, forget the station config, and reopen the setup
- * portal (the portal's "forget network" path). */
+/* Clear saved credentials and the station hint; stay available over BLE. */
 esp_err_t provision_forget(void);
 
 /* Kick off a background scan if none is running. Results arrive on the
@@ -80,8 +67,7 @@ esp_err_t provision_scan_start(void);
  * return the count copied. */
 int provision_scan_results(provision_scan_result_t *out, int max);
 
-/* Wire name for a security verdict: "open", "secured" or "unsupported". Used
- * verbatim by the portal JSON and the BLE status line so the two agree. */
+/* Wire name for a BLE scan result's security verdict. */
 const char *provision_security_name(provision_security_t sec);
 
 /* Install (or clear, with NULL) the scan-done and wifi-result callbacks. */

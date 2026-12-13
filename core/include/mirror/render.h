@@ -74,8 +74,10 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *model,
  *      bindings, so the designer/device version check must warn.
  *  13  countdowns fit and draw fixed decimal cells: ticking within a format
  *      no longer changes the cut, alignment or separator positions.
+ *  14  clocks and weather/wind readings use fixed decimal cells and retain
+ *      the full fractional edge; clock cuts must cover the time separators.
  */
-#define ML_RENDER_VERSION 13
+#define ML_RENDER_VERSION 14
 
 #ifdef __cplusplus
 }

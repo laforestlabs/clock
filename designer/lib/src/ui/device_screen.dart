@@ -29,7 +29,9 @@ import 'device_routes.dart';
 import 'firmware_prompt.dart';
 import 'game_screen.dart';
 import 'mirror_screen.dart';
+import 'owner_pairing.dart';
 import 'picture_screen.dart';
+import 'provider_credits.dart';
 import 'settings_screen.dart';
 
 /// Firmware versions this run has already offered an update for, keyed by the
@@ -268,20 +270,8 @@ class _DeviceScreenState extends State<DeviceScreen>
     }
   }
 
-  /// Push the bundled image to this device and reconnect only this device.
-  ///
-  /// The upload writes straight to an address rather than through the
-  /// registry's mutations, so everything it needs is captured before the first
-  /// await: the record, the address to send to (see
-  /// [MirrorDevice.updateAddress]) and, when that address came from the
-  /// record, the firmware identity it has to answer as.
-  ///
-  /// An address the mirror reported itself — the pong on a live Bluetooth link
-  /// — needs no LAN identity check: it came from this device, over the link
-  /// being held. One taken from the record is re-confirmed against a fresh
-  /// status read, because an address can be handed to another mirror between a
-  /// poll and a write. Either way an image is never written to hardware the
-  /// owner did not choose.
+  /// Pushes the bundled image over the selected mirror's verified Bluetooth
+  /// link and reconnects only to that saved owner after reboot.
   Future<void> _installBundledFirmware(BundledFirmware bundled) async {
     final device = _device;
     if (device.removed) return;
@@ -348,7 +338,7 @@ class _DeviceScreenState extends State<DeviceScreen>
       await widget.devices.refresh(_device, includeFrame: true);
       if (!mounted) return;
       if (_device.connection.session == null && !_device.lanReachable) {
-        _toast('Still no answer from ${_device.displayName}.');
+        _toast(_device.connection.error ?? 'Still no answer from ${_device.displayName}.');
       }
     } catch (e) {
       if (mounted) _toast(describeRegistryError(e));
@@ -391,12 +381,11 @@ class _DeviceScreenState extends State<DeviceScreen>
     }
     if (!mounted) return;
     if (_device.connection.session == null) {
-      _toast('Games need a live Bluetooth link to the mirror.');
+      _toast(_device.connection.error ?? 'Games need a live Bluetooth link to the mirror.');
       return;
     }
 
     final controller = _createController();
-    if (controller == null) return;
     try {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -411,7 +400,7 @@ class _DeviceScreenState extends State<DeviceScreen>
         ),
       );
     } finally {
-      controller.dispose();
+      controller?.dispose();
     }
   }
 
@@ -423,33 +412,22 @@ class _DeviceScreenState extends State<DeviceScreen>
     );
   }
 
-  /// A controller for a route that needs the native engine, or null when the
-  /// engine is missing. The caller disposes it, which closes the engine with
-  /// it.
-  ///
-  /// [repair] says whether a missing engine is worth a page of instructions:
-  /// a Games round cannot run without it, while device settings still can.
-  DesignerController? _createController({bool repair = true}) {
+  /// Device routes use native preview/settings controls when available. The
+  /// hardware runs its own games and does not depend on the phone renderer.
+  DesignerController? _createController() {
     try {
       return DesignerController(
         MirrorEngine.open(),
         persistFlip180: (flipped) =>
             widget.devices.setFlip180(_device, flipped),
       );
-    } on MirrorLibraryException catch (e) {
-      if (repair) {
-        unawaited(Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => EngineMissing(message: e.message),
-          ),
-        ));
-      }
+    } on MirrorLibraryException {
       return null;
     }
   }
 
   Future<void> _openSettings() async {
-    final controller = _createController(repair: false);
+    final controller = _createController();
     try {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -462,6 +440,9 @@ class _DeviceScreenState extends State<DeviceScreen>
           ),
         ),
       );
+      if (mounted && _device.removed && _device.mergedInto == null) {
+        Navigator.of(context).pop();
+      }
     } finally {
       controller?.dispose();
     }
@@ -508,6 +489,11 @@ class _DeviceScreenState extends State<DeviceScreen>
         title: Text(_device.displayName, overflow: TextOverflow.ellipsis),
         actions: <Widget>[
           IconButton(
+            tooltip: 'Pairing help',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => showOwnerPairingHelp(context),
+          ),
+          IconButton(
             tooltip: 'Device settings',
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => unawaited(_openSettings()),
@@ -531,7 +517,9 @@ class _DeviceScreenState extends State<DeviceScreen>
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: <Widget>[
-                _header(context, wide: wide),
+                _header(context, sideBySide: wide ||
+                    (constraints.maxWidth >= 320 &&
+                        MediaQuery.textScalerOf(context).scale(14) <= 18)),
                 const SizedBox(height: 12),
                 if (wide)
                   Row(
@@ -581,13 +569,13 @@ class _DeviceScreenState extends State<DeviceScreen>
         onShow: () => unawaited(_setMode(DisplayMode.picture)),
       );
 
-  /// The preview and the state it is showing. A phone stacks them; a window
-  /// with room puts the status and its buttons beside the panel, so the width
-  /// is spent on content instead of on margins around a tall picture.
+  /// Let the preview share a row with connection controls when they fit.
+  /// Source links get the full width below it rather than pushing the three
+  /// display actions off an ordinary phone screen.
   ///
   /// Device settings is deliberately not repeated here: it is in the app bar,
   /// where it does not cost the page a card.
-  Widget _header(BuildContext context, {required bool wide}) {
+  Widget _header(BuildContext context, {required bool sideBySide}) {
     final theme = Theme.of(context);
     final device = _device;
     final preview = DevicePreview(
@@ -596,27 +584,27 @@ class _DeviceScreenState extends State<DeviceScreen>
       semanticLabel: '${device.displayName} display',
     );
     final detailAlign =
-        wide ? CrossAxisAlignment.start : CrossAxisAlignment.center;
-    final actionAlign = wide ? WrapAlignment.start : WrapAlignment.center;
+        sideBySide ? CrossAxisAlignment.start : CrossAxisAlignment.center;
+    final actionAlign = sideBySide ? WrapAlignment.start : WrapAlignment.center;
     final details = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: detailAlign,
       children: <Widget>[
         Text(
           deviceStatusText(device),
-          textAlign: wide ? TextAlign.start : TextAlign.center,
+          textAlign: sideBySide ? TextAlign.start : TextAlign.center,
           style: theme.textTheme.titleSmall,
         ),
         if (devicePreviewIsStale(device) && device.frameAt != null)
           Text(
             'Last seen ${relativeTime(device.frameAt!)}',
-            textAlign: wide ? TextAlign.start : TextAlign.center,
+            textAlign: sideBySide ? TextAlign.start : TextAlign.center,
             style: theme.textTheme.bodySmall,
           ),
         if (device.error != null)
           Text(
             device.error!,
-            textAlign: wide ? TextAlign.start : TextAlign.center,
+            textAlign: sideBySide ? TextAlign.start : TextAlign.center,
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.error),
           ),
@@ -634,9 +622,9 @@ class _DeviceScreenState extends State<DeviceScreen>
             // A tooltip rather than a second wide button: two labelled buttons
             // of this length do not fit a phone, and the row they wrap into
             // costs the page more height than the Bluetooth action is worth.
-            if (device.bleId == null)
+            if (!device.bleConnected && !device.bleConnecting)
               IconButton.outlined(
-                tooltip: 'Connect Bluetooth',
+                tooltip: device.bleId == null ? 'Connect Bluetooth' : 'Pair this phone again',
                 icon: const Icon(Icons.bluetooth_searching),
                 onPressed: () => unawaited(_pair()),
               ),
@@ -644,30 +632,32 @@ class _DeviceScreenState extends State<DeviceScreen>
         ),
       ],
     );
-    if (!wide) {
-      return Column(
-        children: <Widget>[
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 320),
-              child: preview,
-            ),
-          ),
-          const SizedBox(height: 12),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (sideBySide)
+          Row(
+            children: [
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 360),
+                  child: preview,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(child: details),
+            ],
+          )
+        else ...[
+          Center(child: preview),
+          const SizedBox(height: 8),
           details,
         ],
-      );
-    }
-    return Row(
-      children: <Widget>[
-        Flexible(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: preview,
+        if (device.frame?.mode == DisplayMode.clock)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: ClockDataCredits(),
           ),
-        ),
-        const SizedBox(width: 16),
-        Expanded(child: details),
       ],
     );
   }
@@ -958,6 +948,36 @@ class DeviceSettingsScreen extends StatelessWidget {
   final ValueChanged<UserView> onViewChanged;
   final Future<void> Function() onUpdateFirmware;
 
+  Future<void> _forget(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Forget this mirror?'),
+        content: const Text(
+          'Remove the saved owner credentials and preview from this app. '
+          'This does not change the mirror, remove other phones, or erase its settings. '
+          'To remove the Bluetooth bond too, unpair the mirror in Android Bluetooth settings.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Forget')),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true) return;
+    try {
+      await device.owner.remove(device);
+    } on MirrorRegistryException catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+    if (context.mounted && ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final engineMissing = controller == null;
@@ -1015,6 +1035,12 @@ class DeviceSettingsScreen extends StatelessWidget {
                   : 'Running v${device.status!.version}',
             ),
             onTap: () => unawaited(onUpdateFirmware()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.link_off),
+            title: const Text('Forget this mirror'),
+            subtitle: const Text('Remove this app’s credentials and cached preview'),
+            onTap: () => unawaited(_forget(context)),
           ),
         ],
       ),

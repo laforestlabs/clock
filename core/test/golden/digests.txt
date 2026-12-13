@@ -5,40 +5,40 @@
 # Regenerate deliberately after an intended rendering change:
 #   MIRROR_UPDATE_GOLDEN=1 make -f Makefile.host test
 #
-# render engine version 12
+# render engine version 14
 
-mini:typical             269b2b39170198cd
+mini:typical             ead741b017da882f
 mini:cold                20c91a9961804a17
-mini:overflow            ab11226d9e1afab1
-mini:evening             2600e663f3f1b7fe
-dual:typical             27e7e9442180afcb
+mini:overflow            c0ced5ad39f0f5e7
+mini:evening             d3c267c8e957d0ca
+dual:typical             6461ef82a5b2c179
 dual:cold                4bb0076659568487
-dual:overflow            2602e8f19c47cb6f
-dual:evening             a9a06bc0cc3ed8ea
-single:typical           92db24506fc3f77b
+dual:overflow            dea8199712823df9
+dual:evening             a4f0e584a40dbd76
+single:typical           6ae7248b2eae8ea9
 single:cold              283d213f773e707b
-single:overflow          c0a5ada3527df9db
-single:evening           32c58e35ef03174a
-quad:typical             d89d4446feaad0fb
+single:overflow          286b8a5e2159a2d5
+single:evening           e72e526a9569e6ce
+quad:typical             64204f511f7f0601
 quad:cold                2eda926908604023
-quad:overflow            e0738052fcbc739f
-quad:evening             3dc8bf8d1b701694
+quad:overflow            21790e639f12bdd1
+quad:evening             4fb37d6a407aed60
 precip:typical           2fce22c0519de4a2
 precip:cold              f8318f92e1a5b1e4
 precip:overflow          5341eb97df03d44e
 precip:evening           4492e10b506446ca
-wind:typical             3928cbfea86ecf4f
+wind:typical             7f4f2678127147ed
 wind:cold                5c75ed0441a7c953
-wind:overflow            454d45f7ff592320
-wind:evening             0fec16123e5732e8
+wind:overflow            759b025003aa1eb0
+wind:evening             004a584900b54578
 air:typical              15dd8c90ef6ff040
 air:cold                 00930ff11d32be13
 air:overflow             421eb6066485a370
 air:evening              7417eb7ef9c76b8a
-traffic:typical          ab9d8017e89527d6
+traffic:typical          90f592c9670db490
 traffic:cold             385a55d69c68e5e7
-traffic:overflow         2625a91fa7064e3e
-traffic:evening          0d898ee2cc087c14
+traffic:overflow         02ef90bf43e30178
+traffic:evening          c377e70eee5ee752
 sky:typical              80fd1ffaa85095d1
 sky:cold                 4e904dffe8339b2f
 sky:overflow             71a276e8e7ef8608

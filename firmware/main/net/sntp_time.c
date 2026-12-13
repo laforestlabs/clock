@@ -1,12 +1,15 @@
 #include "config.h"
 #include "sntp_time.h"
 
+#include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
+#include "esp_sntp.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "time";
@@ -15,25 +18,32 @@ static bool s_started = false;
 static esp_event_handler_instance_t s_ip_handler;
 
 /*
- * Any year at or after this is taken as "the clock has been set".
- *
- * An unsynced ESP32 reports 1970. Rather than track a separate synced flag
- * that can drift out of step with the actual clock, the plausibility of the
- * clock is the flag.
+ * A warm reset can preserve a plausible date set by older firmware from an
+ * unauthenticated HTTP Date header. Require a fresh SNTP update this boot
+ * and a usable system clock, not just a year that happens to look right.
  */
-#define PLAUSIBLE_YEAR 2024
+#define EARLIEST_SYNC_EPOCH 1704067200  /* 2024-01-01 00:00:00 UTC */
+static _Atomic bool s_received_time;
+
+static time_t synced_now(void)
+{
+    if (!s_received_time) return 0;
+    const time_t now = time(NULL);
+    return now >= EARLIEST_SYNC_EPOCH ? now : 0;
+}
 
 static void on_sync(struct timeval *tv)
 {
-    (void)tv;
-
-    time_t now = time(NULL);
-    struct tm local;
-    localtime_r(&now, &local);
-
-    char buf[64];
-    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S %Z", &local);
-    ESP_LOGI(TAG, "clock synced: %s", buf);
+    /* The first update stepped the clock. Only subsequent corrections to
+     * known time should slew; after an implausible reply, step again. */
+    const bool plausible = tv->tv_sec >= EARLIEST_SYNC_EPOCH;
+    esp_sntp_set_sync_mode(plausible ? SNTP_SYNC_MODE_SMOOTH : SNTP_SYNC_MODE_IMMED);
+    s_received_time = plausible;
+    if (plausible) {
+        ESP_LOGI(TAG, "clock synchronized via SNTP");
+    } else {
+        ESP_LOGW(TAG, "SNTP returned an implausible date");
+    }
 }
 
 static void sntp_on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -59,11 +69,9 @@ static void sntp_on_got_ip(void *arg, esp_event_base_t base, int32_t id, void *d
     config.sync_cb = on_sync;
     config.wait_for_sync = false;
 
-    /* Smooth adjustment rather than a step. A clock that jumps backwards makes
-     * an agenda flicker between two states. The first sync is still an
-     * immediate step: lwIP's smooth mode steps when the offset is large, which
-     * 1970-to-now certainly is. */
-    config.smooth_sync = true;
+    /* Even a small correction to an untrusted retained clock must take
+     * effect before we use that clock for certificate verification. */
+    config.smooth_sync = false;
 
     esp_err_t err = esp_netif_sntp_init(&config);
     if (err != ESP_OK) {
@@ -82,7 +90,6 @@ void sntp_time_start(void)
      * the phone app; the Kconfig default is just the factory seed. */
     setenv("TZ", mirror_config_timezone(), 1);
     tzset();
-    ESP_LOGI(TAG, "timezone %s", mirror_config_timezone());
 
     /* Start SNTP only once the station has an address. A request sent before
      * the link is up dies with no route and no DNS, and lwIP's exponential
@@ -97,10 +104,7 @@ void sntp_time_start(void)
 
 bool sntp_time_is_synced(void)
 {
-    time_t now = time(NULL);
-    struct tm local;
-    localtime_r(&now, &local);
-    return (local.tm_year + 1900) >= PLAUSIBLE_YEAR;
+    return synced_now() != 0;
 }
 
 void sntp_time_fill(ml_time *out)
@@ -108,12 +112,9 @@ void sntp_time_fill(ml_time *out)
     if (out == NULL) return;
     memset(out, 0, sizeof(*out));
 
-    time_t now = time(NULL);
+    const time_t now = synced_now();
     struct tm local;
-    localtime_r(&now, &local);
-
-    if ((local.tm_year + 1900) < PLAUSIBLE_YEAR) {
-        out->valid = false;
+    if (now == 0 || localtime_r(&now, &local) == NULL) {
         return;
     }
 

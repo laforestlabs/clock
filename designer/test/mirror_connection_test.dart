@@ -15,17 +15,24 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirror_designer/src/services/mirror_ble.dart';
 import 'package:mirror_designer/src/services/mirror_connection.dart';
+import 'package:mirror_designer/src/services/mirror_owner.dart';
 
 /// A session a connect attempt can land on. Only [ping] and [close] are
 /// reached by MirrorConnection.
 class _Session extends Fake implements BleSession {
-  _Session();
+  _Session([this.ownerId = 'aaaa00000001']);
 
   Object? pingError;
   int closes = 0;
+  int pings = 0;
+  @override
+  final String ownerId;
+  @override
+  bool get isLive => true;
 
   @override
   Future<String> ping() {
+    pings++;
     final error = pingError;
     if (error != null) return Future<String>.error(error);
     return Future<String>.value('pong 0.2.0 192.168.1.5 mini 64 32');
@@ -57,7 +64,9 @@ class _Connection extends MirrorConnection {
   Object? failure;
 
   @override
-  Future<BleSession> openLink(String remoteId, Duration timeout) {
+  Future<BleSession> openLink(String remoteId, Duration timeout,
+      String? expectedOwnerId, OwnerCheckPrompt? verifyOwner,
+      bool Function() isCurrent) {
     opened.add(remoteId);
     final gate = this.gate;
     if (gate != null) return gate.future;
@@ -94,6 +103,23 @@ void main() {
   });
 
   group('bound target', () {
+    test('a reused Bluetooth address cannot switch owners on a gamepad reconnect', () async {
+      final conn = _Connection(deviceId: 'AA:BB');
+      await conn.connectDevice(id: 'AA:BB', name: 'Kitchen');
+      await conn.disconnect();
+      final other = _Session('aaaa00000002');
+      conn.gate = Completer<BleSession>()..complete(other);
+      await conn.reconnect();
+      expect(conn.session, isNull);
+      expect(conn.status, MirrorConnectionStatus.failed);
+      expect(other.pings, 0);
+      expect(other.closes, 1);
+      await expectLater(conn.connectDevice(id: 'AA:BB', name: 'Kitchen',
+          expectedOwnerId: other.ownerId, verifyOwner: ({required bool replacing}) async =>
+              fail('must not offer to change this connection’s identity')),
+          throwsA(isA<OwnerAccessException>()));
+    });
+
     test('refuses an id other than the bound one before anything is sent',
         () async {
       final conn = _Connection(deviceId: 'AA:BB', deviceName: 'Kitchen');

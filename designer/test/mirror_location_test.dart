@@ -120,7 +120,7 @@ void main() {
         expect(results.single.name, 'Pinned location');
         expect(results.single.latitude, closeTo(51.5074, 1e-9));
         expect(results.single.longitude, closeTo(-0.1278, 1e-9));
-        // A pin bypasses geocoding, not the separate timezone lookup.
+        // A local point has no zone unless the owner requests one separately.
         expect(results.single.timezone, isNull);
       });
     }

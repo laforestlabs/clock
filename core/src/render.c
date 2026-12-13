@@ -25,6 +25,7 @@
 typedef struct {
     const char *text, *repertoire;  /* width/slots vs. required glyphs for coverage and ink */
     bool tabular;
+    const ml_rect *box;              /* the drawable text column, not necessarily the widget */
 } font_sample;
 
 typedef struct {
@@ -186,9 +187,9 @@ static int clamp_scale(int s)
  * designer grow the text in it one pixel at a time. Otherwise the layout's own
  * whole-pixel scale stands, and the box is just a box.
  */
-static int widget_scale(const ml_widget *w, const ml_font *f, int unit_w)
+static int widget_scale(const ml_widget *w, const ml_rect *box, const ml_font *f, int unit_w)
 {
-    int s = w->fit ? fit_scale(f, unit_w, w->rect.w, w->rect.h)
+    int s = w->fit ? fit_scale(f, unit_w, box->w, box->h)
                    : (w->scale > 0 ? w->scale : 1) * ML_SCALE_1X;
     /*
      * A blocky render never anti-aliases: a box-derived scale floors to a
@@ -231,9 +232,9 @@ static font_choice font_candidate(const ml_widget *w, const ml_font *f,
     font_choice c = {.font = f, .scale_q8 = ML_SCALE_1X};
     if (need_width && sample->text) {
         if (sample->tabular) c.metrics = ml_text_measure_tabular(f, sample->text);
-        else c.metrics.width_1x = ml_text_width(f, sample->text, ML_SCALE_1X);
+        else c.metrics.width_1x = ml_text_width_1x(f, sample->text, 0);
     }
-    if (w->fit) c.scale_q8 = widget_scale(w, f, c.metrics.width_1x);
+    if (w->fit) c.scale_q8 = widget_scale(w, sample->box, f, c.metrics.width_1x);
     return c;
 }
 
@@ -305,12 +306,12 @@ static font_choice best_font(const ml_widget *w, font_choice want, const font_sa
         const ml_font *f = ml_font_at(i);
         const bool preferred = f == want.font;
         const bool eligible = can_stand_in(f, glyphs);
-        /* Ordinary text can explicitly name any face. A countdown cannot
-         * use pictograms or a face missing a digit, even as the Auto seed. */
+        /* Ordinary text can explicitly name any face. A numeric readout
+         * must cover its repertoire as text, even when seeding Auto. */
         if (!eligible && (sample->repertoire || !preferred)) continue;
         const font_choice c = preferred ? want : font_candidate(w, f, sample, true);
         if (eligible && (!shortest.font || f->height < shortest.font->height)) shortest = c;
-        if (!scale_fits(f, c.metrics.width_1x, c.scale_q8, &w->rect, sample->tabular)) continue;
+        if (!scale_fits(f, c.metrics.width_1x, c.scale_q8, sample->box, sample->tabular)) continue;
         const int ink = sample_ink_rows(f, glyphs) * c.scale_q8;
         if (ink > best_ink || (ink == best_ink && preferred)) {
             best = c;
@@ -338,7 +339,7 @@ static font_choice family_pick(const ml_widget *w, const char *family, const fon
         if (!shortest.font || f->height < shortest.font->height) shortest = c;
         if (f->height > tallest) tallest = f->height;
         const int s = c.scale_q8;
-        if (!scale_fits(f, c.metrics.width_1x, s, &w->rect, sample->tabular)) continue;
+        if (!scale_fits(f, c.metrics.width_1x, s, sample->box, sample->tabular)) continue;
 
         /*
          * Ranked by how much of the box the cut's own cell takes, not by how
@@ -363,7 +364,7 @@ static font_choice family_pick(const ml_widget *w, const char *family, const fon
      * are two percent of a line, not a reason to re-cut it. A pinned scale is
      * the author's, so it takes the loop's answer, which is that same cut.
      */
-    if (w->fit && unscaled.font && w->rect.h <= tallest) return unscaled;
+    if (w->fit && unscaled.font && sample->box->h <= tallest) return unscaled;
 
     /* No fit: shortest clipped. No eligible kin: let the caller try its default. */
     return best.font ? best : shortest;
@@ -383,22 +384,42 @@ static font_choice select_font(const ml_widget *w, const char *fallback, const f
     font_choice c = {0};
     if (ml_font_is_family(w->font)) c = family_pick(w, w->font, sample);
     if (!c.font) {
-        const ml_font *f = fit_font(pick_font(w->font, fallback), sample, w->rect.h);
+        const ml_font *f = fit_font(pick_font(w->font, fallback), sample, sample->box->h);
         if (!f) return c;
         c = font_candidate(w, f, sample, w->fit || rank_ink || sample->repertoire);
     }
     if (rank_ink) c = best_font(w, c, sample);
-    if (!w->fit && c.font) c.scale_q8 = widget_scale(w, c.font, c.metrics.width_1x);
+    if (!w->fit && c.font) c.scale_q8 = widget_scale(w, sample->box, c.font, c.metrics.width_1x);
     return c;
 }
 
 static const ml_font *choose_font(const ml_widget *w, const char *fallback,
                                   const char *text, int *scale_out)
 {
-    const font_sample sample = {text, NULL, false};
+    const font_sample sample = {text, NULL, false, &w->rect};
     const font_choice c = select_font(w, fallback, &sample);
     *scale_out = c.scale_q8;
     return c.font;
+}
+
+/* Fit the formatted shape, not today's narrowest or widest digits. Only the
+ * repertoire is widened for coverage and Auto's ink score; the actual string
+ * still determines the slot count, signs, unit and proportional literals. */
+static font_choice select_readout(const ml_widget *w, const ml_rect *box, const char text[TEXT_BUF])
+{
+    static const char digits[] = "0123456789";
+    char glyphs[sizeof(digits) - 1 + TEXT_BUF];
+    char *literals = glyphs + sizeof(digits) - 1, *end = literals;
+    bool numeric = false;
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (*p >= '0' && *p <= '9') numeric = true;
+        else if (*p >= ' ' && *p <= 127 && !memchr(literals, *p, (size_t)(end - literals)))
+            *end++ = (char)*p;
+    }
+    *end = '\0';
+    if (numeric) memcpy(glyphs, digits, sizeof(digits) - 1);
+    const font_sample sample = {text, numeric ? glyphs : literals, numeric, box};
+    return select_font(w, "display24", &sample);
 }
 
 /*
@@ -459,6 +480,35 @@ static int valign_y(ml_valign v, ml_rect r, int text_h)
     if (v == ML_VALIGN_MIDDLE) return r.y + (r.h - text_h) / 2;
     if (v == ML_VALIGN_BOTTOM) return r.y + r.h - text_h;
     return r.y;
+}
+
+static int line_px(int units, int scale, int digit_cell)
+{
+    return digit_cell ? extent_px(units, scale) : px_of(units, scale);
+}
+
+static void draw_readout(ml_canvas *c, const font_choice *choice, ml_rect box,
+                         ml_align align, ml_valign valign, const char *text, ml_rgb color)
+{
+    if (!choice->font) return;
+    const int sc = choice->scale_q8, cell = choice->metrics.digit_cell;
+    const int x = align_x(align, box, line_px(choice->metrics.width_1x, sc, cell));
+    const int y = valign == ML_VALIGN_TOP ? box.y
+                : valign_y(valign, box, line_px(choice->font->height, sc, cell));
+    ml_text_draw_tabular(c, choice->font, x, y, text, color, sc, cell);
+}
+
+/* Align the visible span of a secondary row. An overlong row starts at the
+ * column edge so truncation removes its tail, not its leading glyphs. */
+static void draw_secondary_row(ml_canvas *c, const font_choice *choice, ml_rect box,
+                               const ml_widget *w, int y, const char *text, int cell)
+{
+    const ml_font *f = choice->font;
+    const int sc = choice->scale_q8;
+    const ml_tabular_metrics m = {ml_text_width_1x(f, text, cell), cell};
+    const int width = line_px(m.width_1x, sc, cell);
+    const int x = align_x(w->align, box, width < box.w ? width : box.w);
+    ml_text_draw_clipped_measured(c, f, x, y, box.x + box.w - x, text, secondary(w), sc, m);
 }
 
 /* ------------------------------------------------------------ formatting */
@@ -841,7 +891,7 @@ static bool sample_text(const ml_widget *w, const ml_model *m, char *buf, size_t
     return false;
 }
 
-static bool sample_clock(const ml_widget *w, const ml_model *m, char *buf, size_t n)
+static font_choice resolve_clock(const ml_widget *w, const ml_model *m, char buf[TEXT_BUF])
 {
     /* No explicit format: the device's clock setting decides. Both faces
      * drop the leading zero from a single-digit hour ("9:41"), which "%l"
@@ -852,14 +902,9 @@ static bool sample_clock(const ml_widget *w, const ml_model *m, char *buf, size_
                           ? w->format
                           : (m->clock_12h ? "%l:%M" : "%k:%M");
 
-    if (m->now.valid) {
-        fmt_time(fmt, &m->now, buf, n);
-        return false;
-    }
-    /* Same shape as a real time so the layout does not reflow once the
-     * clock syncs. */
-    snprintf(buf, n, "--:--");
-    return true;
+    if (m->now.valid) fmt_time(fmt, &m->now, buf, TEXT_BUF);
+    else strcpy(buf, "--:--");
+    return select_readout(w, &w->rect, buf);
 }
 
 static bool sample_date(const ml_widget *w, const ml_model *m, char *buf, size_t n)
@@ -892,15 +937,21 @@ static int wind_display(const ml_model *m, float kph)
     return (int)(kph * 0.6213712f + 0.5f);
 }
 
-/* The temperature line, the one line a weather widget is sized against. */
-static void sample_temp(const ml_model *m, char *buf, size_t n)
+/* The headline drives the cut and row spacing. Use the same formatted value
+ * and text column for drawing and for the inspector. */
+static font_choice resolve_weather_readout(const ml_widget *w, const ml_model *m,
+                                           const ml_rect *box, char buf[TEXT_BUF])
 {
-    if (m->weather.valid) {
-        snprintf(buf, n, "%d" ML_DEGREE "%c", temp_display(m, m->weather.temp_c),
-                 m->temp_f ? 'F' : 'C');
+    if (!m->weather.valid) {
+        strcpy(buf, "--");
+    } else if (w->type == ML_W_WIND) {
+        snprintf(buf, TEXT_BUF, "%d %s", wind_display(m, m->weather.wind_kph),
+                 m->temp_f ? "mph" : "km/h");
     } else {
-        snprintf(buf, n, "--");
+        snprintf(buf, TEXT_BUF, "%d" ML_DEGREE "%c", temp_display(m, m->weather.temp_c),
+                 m->temp_f ? 'F' : 'C');
     }
+    return select_readout(w, box, buf);
 }
 
 /* The icon glyph for the current data, or false when there is nothing
@@ -976,15 +1027,9 @@ static void draw_text_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
 static void draw_clock_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
 {
     char buf[TEXT_BUF];
-    const ml_rgb color =
-        sample_clock(w, m, buf, sizeof(buf)) ? dim(w->color) : w->color;
-
-    int sc = ML_SCALE_1X;
-    const ml_font *f = choose_font(w, "display24", buf, &sc);
-    int tw = ml_text_width(f, buf, sc);
-    int x  = align_x(w->align, w->rect, tw);
-    int y  = valign_y(w->valign, w->rect, ml_text_height(f, sc));
-    ml_text_draw(c, f, x, y, buf, color, sc);
+    const font_choice choice = resolve_clock(w, m, buf);
+    draw_readout(c, &choice, w->rect, w->align, w->valign, buf,
+                 m->now.valid ? w->color : dim(w->color));
 }
 
 static void draw_date_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
@@ -1033,7 +1078,7 @@ static font_choice resolve_countdown(const ml_widget *w, const ml_model *m,
 {
     const bool placeholder = sample_countdown(w, m, buf, n);
     const char *glyphs = placeholder ? "-:" : strchr(buf, 'd') ? "0123456789:d " : "0123456789:";
-    const font_sample sample = {buf, glyphs, !placeholder};
+    const font_sample sample = {buf, glyphs, !placeholder, &w->rect};
     if (placeholder_out) *placeholder_out = placeholder;
     return select_font(w, "display24", &sample);
 }
@@ -1043,7 +1088,6 @@ static void draw_countdown_w(const ml_widget *w, const ml_model *m, ml_canvas *c
     char buf[TEXT_BUF];
     bool placeholder;
     const font_choice choice = resolve_countdown(w, m, buf, sizeof(buf), &placeholder);
-    if (!choice.font) return;
 
     ml_rgb color = w->color;
     if (placeholder) {
@@ -1055,12 +1099,7 @@ static void draw_countdown_w(const ml_widget *w, const ml_model *m, ml_canvas *c
         if (!(m->now.second & 1)) color = dim(w->color);
     }
 
-    const int sc = choice.scale_q8;
-    const int tw = placeholder ? px_of(choice.metrics.width_1x, sc)
-                               : extent_px(choice.metrics.width_1x, sc);
-    const int th = placeholder ? ml_text_height(choice.font, sc) : extent_px(choice.font->height, sc);
-    ml_text_draw_tabular(c, choice.font, align_x(w->align, w->rect, tw),
-                         valign_y(w->valign, w->rect, th), buf, color, sc, choice.metrics.digit_cell);
+    draw_readout(c, &choice, w->rect, w->align, w->valign, buf, color);
 }
 
 static void draw_icon_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
@@ -1077,8 +1116,8 @@ static void draw_icon_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
      * auto_font loose here would answer "which font can draw '3'?" with display-thin9
      * and quietly put the numeral 3 where the rain icon belongs.
      */
-    const int unit_w = ml_text_width(f, glyph, ML_SCALE_1X);
-    const int sc = widget_scale(w, f, unit_w);
+    const int unit_w = ml_text_width_1x(f, glyph, 0);
+    const int sc = widget_scale(w, &w->rect, f, unit_w);
     int  gw = px_of(unit_w, sc);
     int  x  = align_x(w->align, w->rect, gw);
     int  y  = valign_y(w->valign, w->rect, ml_text_height(f, sc));
@@ -1109,31 +1148,24 @@ static void draw_weather_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
      * the one anybody reads from across a room. The rows under it are secondary
      * and clip with an ellipsis if the label is long.
      */
-    sample_temp(m, buf, sizeof(buf));
-
-    int sc = ML_SCALE_1X;
-    const ml_font *f = choose_font(w, "display24", buf, &sc);
-    const int fh     = ml_text_height(f, sc);
-    const int line_h = fh + row_gap(w);
-
-    int  y = w->rect.y;
+    const font_choice choice = resolve_weather_readout(w, m, &w->rect, buf);
+    if (!choice.font) return;
+    int y = w->rect.y;
 
     if (!m->weather.valid) {
-        ml_text_draw(c, f, w->rect.x, y, "--", dim(w->color), sc);
+        ml_text_draw(c, choice.font, w->rect.x, y, buf, dim(w->color), choice.scale_q8);
         return;
     }
 
-    int tw = ml_text_width(f, buf, sc);
-    ml_text_draw(c, f, align_x(w->align, w->rect, tw), y, buf, w->color, sc);
+    const int cell = choice.metrics.digit_cell;
+    const int fh = line_px(choice.font->height, choice.scale_q8, cell);
+    const int line_h = fh + row_gap(w);
+    draw_readout(c, &choice, w->rect, w->align, ML_VALIGN_TOP, buf, w->color);
     y += line_h;
 
     if (y + fh <= w->rect.y + w->rect.h) {
         const char *label = ml_wx_label(m->weather.code);
-        tw = ml_text_width(f, label, sc);
-        int span = tw < w->rect.w ? tw : w->rect.w;
-        int x = align_x(w->align, w->rect, span);
-        ml_text_draw_clipped(c, f, x, y,
-                             w->rect.x + w->rect.w - x, label, secondary(w), sc);
+        draw_secondary_row(c, &choice, w->rect, w, y, label, 0);
         y += line_h;
     }
 
@@ -1141,11 +1173,7 @@ static void draw_weather_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
         snprintf(buf, sizeof(buf), "H%d L%d",
                  temp_display(m, m->weather.temp_max_c),
                  temp_display(m, m->weather.temp_min_c));
-        tw = ml_text_width(f, buf, sc);
-        int span = tw < w->rect.w ? tw : w->rect.w;
-        int x = align_x(w->align, w->rect, span);
-        ml_text_draw_clipped(c, f, x, y,
-                             w->rect.x + w->rect.w - x, buf, secondary(w), sc);
+        draw_secondary_row(c, &choice, w->rect, w, y, buf, cell);
     }
 }
 
@@ -1229,25 +1257,10 @@ static void draw_wind_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
      * instead of overflowing the half the arrow took. */
     ml_rect box;
     const int S = graphic_split(w, 1, &box);
-    ml_widget col = *w;
-    col.rect = box;
-
-    /* Sized against the speed line, which is the one drawn without clipping
-     * and the one anybody reads across a room. */
-    if (m->weather.valid) {
-        snprintf(buf, sizeof(buf), "%d %s", wind_display(m, m->weather.wind_kph),
-                 m->temp_f ? "mph" : "km/h");
-    } else {
-        snprintf(buf, sizeof(buf), "--");
-    }
-
-    int sc = ML_SCALE_1X;
-    const ml_font *f = choose_font(&col, "display24", buf, &sc);
-    const int fh     = ml_text_height(f, sc);
-    const int line_h = fh + row_gap(w);
+    const font_choice choice = resolve_weather_readout(w, m, &box, buf);
 
     if (!m->weather.valid) {
-        ml_text_draw(c, f, w->rect.x, w->rect.y, "--", dim(w->color), sc);
+        ml_text_draw(c, choice.font, w->rect.x, w->rect.y, buf, dim(w->color), choice.scale_q8);
         return;
     }
 
@@ -1256,9 +1269,12 @@ static void draw_wind_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
                    wind_arrow_dir(m->weather.wind_dir_deg), w->color);
     }
 
-    int y  = box.y;
-    int tw = ml_text_width(f, buf, sc);
-    ml_text_draw(c, f, align_x(w->align, box, tw), y, buf, w->color, sc);
+    if (!choice.font || (S > 0 && !ml_canvas_push_clip(c, box))) return;
+    const int cell = choice.metrics.digit_cell;
+    const int fh = line_px(choice.font->height, choice.scale_q8, cell);
+    const int line_h = fh + row_gap(w);
+    int y = box.y;
+    draw_readout(c, &choice, box, w->align, ML_VALIGN_TOP, buf, w->color);
     y += line_h;
 
     /* Row 2: where the wind comes from and how hard it gusts. With no
@@ -1271,27 +1287,22 @@ static void draw_wind_w(const ml_widget *w, const ml_model *m, ml_canvas *c)
         } else {
             snprintf(buf, sizeof(buf), "G%d", wind_display(m, m->weather.wind_gust_kph));
         }
-        tw = ml_text_width(f, buf, sc);
-        ml_text_draw_clipped(c, f, align_x(w->align, box, tw), y, box.w, buf,
-                             secondary(w), sc);
+        draw_secondary_row(c, &choice, box, w, y, buf, cell);
         y += line_h;
     }
 
     if (y + fh <= w->rect.y + w->rect.h) {
         snprintf(buf, sizeof(buf), "HUM %d%%", m->weather.humidity_pct);
-        tw = ml_text_width(f, buf, sc);
-        ml_text_draw_clipped(c, f, align_x(w->align, box, tw), y, box.w, buf,
-                             secondary(w), sc);
+        draw_secondary_row(c, &choice, box, w, y, buf, cell);
         y += line_h;
     }
 
     if (y + fh <= w->rect.y + w->rect.h) {
         snprintf(buf, sizeof(buf), "FEELS %d" ML_DEGREE "%c",
                  temp_display(m, m->weather.feels_c), m->temp_f ? 'F' : 'C');
-        tw = ml_text_width(f, buf, sc);
-        ml_text_draw_clipped(c, f, align_x(w->align, box, tw), y, box.w, buf,
-                             secondary(w), sc);
+        draw_secondary_row(c, &choice, box, w, y, buf, cell);
     }
+    if (S > 0) ml_canvas_pop_clip(c);
 }
 
 /* The air widget's rows are built from the same idea as the wind block: one
@@ -1795,10 +1806,12 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *m,
         sample_text(w, m, buf, sizeof(buf));
         f = choose_font(w, "display24", buf, &sc);
         break;
-    case ML_W_CLOCK:
-        sample_clock(w, m, buf, sizeof(buf));
-        f = choose_font(w, "display24", buf, &sc);
+    case ML_W_CLOCK: {
+        const font_choice choice = resolve_clock(w, m, buf);
+        f = choice.font;
+        sc = choice.scale_q8;
         break;
+    }
     case ML_W_DATE:
         sample_date(w, m, buf, sizeof(buf));
         f = choose_font(w, "display24", buf, &sc);
@@ -1810,15 +1823,11 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *m,
         break;
     }
 
-    case ML_W_WEATHER:
-        sample_temp(m, buf, sizeof(buf));
-        f = choose_font(w, "display24", buf, &sc);
-        break;
     case ML_W_ICON: {
         char glyph[2];
         f = pick_font(w->icon_set[0] ? w->icon_set : w->font, "wx16");
         if (!f || !sample_icon(w, m, glyph)) return NULL;
-        sc = widget_scale(w, f, w->fit ? ml_text_width(f, glyph, ML_SCALE_1X) : 0);
+        sc = widget_scale(w, &w->rect, f, w->fit ? ml_text_width_1x(f, glyph, 0) : 0);
         break;
     }
     case ML_W_AGENDA:
@@ -1831,19 +1840,13 @@ const ml_font *ml_widget_resolve_font(const ml_widget *w, const ml_model *m,
      * with, which is the one their box is sized against. A widget with nothing
      * to draw its rows from reports no font at all.
      */
+    case ML_W_WEATHER:
     case ML_W_WIND: {
-        ml_rect box;
-        graphic_split(w, 1, &box);
-        ml_widget col = *w;
-        col.rect = box;
-        if (m->weather.valid) {
-            snprintf(buf, sizeof(buf), "%d %s",
-                     wind_display(m, m->weather.wind_kph),
-                     m->temp_f ? "mph" : "km/h");
-        } else {
-            snprintf(buf, sizeof(buf), "--");
-        }
-        f = choose_font(&col, "display24", buf, &sc);
+        ml_rect box = w->rect;
+        if (w->type == ML_W_WIND) graphic_split(w, 1, &box);
+        const font_choice choice = resolve_weather_readout(w, m, &box, buf);
+        f = choice.font;
+        sc = choice.scale_q8;
         break;
     }
     case ML_W_AIR: {

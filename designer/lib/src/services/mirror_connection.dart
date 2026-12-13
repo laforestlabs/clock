@@ -16,6 +16,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'mirror_ble.dart';
+import 'mirror_owner.dart';
 
 /// Where the BLE link with the mirror currently stands.
 enum MirrorConnectionStatus {
@@ -67,6 +68,10 @@ class BlePermissionGate {
   final bool permanentDenied;
 }
 
+// Android exposes its immutable SDK level via the platform, not the parseable
+// prefix of an OS version string. Runtime permission status is never cached.
+final _androidSdk = DeviceInfoPlugin().androidInfo.then((info) => info.version.sdkInt);
+
 /// Request the runtime BLE permissions Android needs before scanning.
 ///
 /// Android 12+ needs BLUETOOTH_SCAN and BLUETOOTH_CONNECT; Android 11 and
@@ -83,12 +88,7 @@ class BlePermissionGate {
 Future<BlePermissionGate> ensureBlePermissions() async {
   if (!Platform.isAndroid) return const BlePermissionGate(granted: true);
 
-  // Platform.operatingSystemVersion is documented as not parseable and its
-  // format changes across Dart versions; the Android SDK int comes from the
-  // platform API instead.
-  final androidInfo = await DeviceInfoPlugin().androidInfo;
-  final sdkInt = androidInfo.version.sdkInt;
-  debugPrint('ensureBle: sdk=$sdkInt os=${Platform.operatingSystemVersion}');
+  final sdkInt = await _androidSdk;
 
   final permissions = <Permission>[
     if (sdkInt >= 31) ...<Permission>[
@@ -137,6 +137,10 @@ class MirrorConnection extends ChangeNotifier {
   /// connect.
   String? _deviceId;
   String? get deviceId => _deviceId;
+
+  // Unlike a Bluetooth address, this ID came from the verified owner value.
+  // Keep it across link loss, including for the gamepad's direct reconnect.
+  String? _ownerId;
 
   MirrorConnectionStatus _status = MirrorConnectionStatus.disconnected;
   MirrorConnectionStatus get status => _status;
@@ -221,10 +225,7 @@ class MirrorConnection extends ChangeNotifier {
 
   /// Adopt [name] as the display name after a setup rename. Transport only:
   /// listeners (the registry) persist it.
-  /// The device puts the new identity back on air the next time it starts
-  /// advertising (a config commit while connected only lands in NVS and
-  /// the GAP name; the packet is rebuilt on the following advertise), so
-  /// later scans show exactly what the owner typed.
+  /// The name is private configuration, not an advertised pairing identity.
   Future<void> renameDevice(String name) async {
     if (name.isEmpty) return;
     _deviceName = name;
@@ -243,12 +244,18 @@ class MirrorConnection extends ChangeNotifier {
     required String id,
     required String name,
     Duration timeout = const Duration(seconds: 35),
+    String? expectedOwnerId,
+    OwnerCheckPrompt? verifyOwner,
   }) async {
     final bound = _deviceId;
     if (bound != null && bound != id) {
       throw StateError(
           'this connection is bound to $bound; refusing to connect to $id');
     }
+    if (_ownerId != null && expectedOwnerId != null && _ownerId != expectedOwnerId) {
+      throw OwnerAccessException.differentMirror;
+    }
+    if (_session != null) return;
     if (_status == MirrorConnectionStatus.connecting) return;
 
     final attempt = ++_attempt;
@@ -261,7 +268,9 @@ class MirrorConnection extends ChangeNotifier {
 
     BleSession? opened;
     try {
-      opened = await openLink(id, timeout);
+      final expected = _ownerId ?? expectedOwnerId;
+      opened = await openLink(id, timeout, expected, verifyOwner,
+          () => attempt == _attempt);
       if (attempt != _attempt) {
         // The attempt was abandoned while the radio was coming up (the route
         // left, the registry handed the link to another device): close what
@@ -269,14 +278,19 @@ class MirrorConnection extends ChangeNotifier {
         await opened.close();
         return;
       }
+      if (expected != null && opened.ownerId != expected) {
+        throw OwnerAccessException.differentMirror;
+      }
       final pong = await opened.ping();
       if (attempt != _attempt) {
         await opened.close();
         return;
       }
+      if (!opened.isLive) throw OwnerAccessException.stale;
       _session = opened;
       _pong = BlePong.parse(pong);
       _deviceId ??= id;
+      _ownerId = opened.ownerId;
       // Folded into this attempt's notification: a second one for the size
       // would make the registry persist the same record twice.
       _setPanelSize(_pong?.width ?? 0, _pong?.height ?? 0);
@@ -303,20 +317,38 @@ class MirrorConnection extends ChangeNotifier {
   /// the seam a test drives with a fake [BleSession] to exercise the attempt
   /// rules.
   @visibleForTesting
-  Future<BleSession> openLink(String remoteId, Duration timeout) async {
+  Future<BleSession> openLink(String remoteId, Duration timeout,
+      String? expectedOwnerId, OwnerCheckPrompt? verifyOwner,
+      bool Function() isCurrent) async {
+    // The Android plugin may ask for a missing CONNECT grant implicitly.
+    // A background reconnect has no authority to open that system dialog.
+    if (verifyOwner == null && Platform.isAndroid && await _androidSdk >= 31 &&
+        !await Permission.bluetoothConnect.isGranted) {
+      throw const OwnerAccessException('Bluetooth permission is off. Allow '
+          'Nearby devices in Android settings to reconnect.');
+    }
+    if (!isCurrent()) throw OwnerAccessException.stale;
     final device = BluetoothDevice.fromId(remoteId);
     final previous = _stateSub;
     if (previous != null) unawaited(previous.cancel());
+    var sawLink = false;
+    var dropped = false;
     late final StreamSubscription<BluetoothConnectionState> sub;
     sub = device.connectionState.listen((state) {
       // Only the watch still installed may act: a drop reported by an
       // abandoned attempt's subscription must not tear down a newer session.
       if (!identical(_stateSub, sub)) return;
-      if (state == BluetoothConnectionState.disconnected) linkLost();
+      if (state == BluetoothConnectionState.connected) sawLink = true;
+      if (sawLink && state == BluetoothConnectionState.disconnected) {
+        dropped = true;
+        linkLost();
+      }
     });
     _stateSub = sub;
     try {
-      return await BleSession.connect(device, timeout: timeout);
+      return await BleSession.connect(device, timeout: timeout,
+          expectedOwnerId: expectedOwnerId, verifyOwner: verifyOwner,
+          isCurrent: () => !dropped && isCurrent());
     } catch (_) {
       await sub.cancel();
       if (identical(_stateSub, sub)) _stateSub = null;

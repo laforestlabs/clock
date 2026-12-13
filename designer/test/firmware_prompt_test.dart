@@ -5,10 +5,8 @@
 // the device it will reboot, and after the reboot only that device is
 // reconnected.
 //
-// The registry's LAN transport is a fake here, so the page's own polling is
-// deterministic; the *upload* is real HTTP against a fake mirror, because the
-// OTA path builds its own client from the endpoint and that contract (explicit
-// length, the image this app ships, byte for byte) is what matters.
+// LAN status and the enrolled Bluetooth link are injected independently.
+// OTA is sent over the authenticated Bluetooth session, not the LAN.
 //
 // The versions are read from the bundle rather than written down: the image's
 // version changes with every firmware change, and a test that pinned it would
@@ -17,7 +15,6 @@
 // stay true across those bumps.
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -33,10 +30,14 @@ import 'package:mirror_designer/src/services/mirror_display.dart';
 import 'package:mirror_designer/src/services/mirror_ble_status.dart';
 import 'package:mirror_designer/src/services/mirror_connection.dart';
 import 'package:mirror_designer/src/services/mirror_lan.dart';
+import 'package:mirror_designer/src/services/mirror_owner.dart';
 import 'package:mirror_designer/src/ui/device_screen.dart';
 import 'package:mirror_designer/src/ui/device_routes.dart';
 
+import 'support/test_owners.dart';
+
 const String _firmwareId = 'aaaa00000001';
+const String _remoteId = 'REMOTE-1';
 String _installedVersion = '';
 
 void main() {
@@ -44,13 +45,6 @@ void main() {
 
   late String bundledVersion;
   setUpAll(() async {
-    // The test binding installs an HttpClient that answers every request with
-    // 400 so a test cannot depend on the network. The update path is real
-    // HTTP against the mirror's own API, and the fake mirror below is the
-    // contract it talks to, so this file lifts that override for itself (the
-    // binding documents the override as replaceable).
-    HttpOverrides.global = null;
-
     final bundled = await loadBundledFirmware();
     expect(bundled, isNotNull, reason: 'the app must ship a firmware image');
     bundledVersion = bundled!.version;
@@ -83,40 +77,28 @@ void main() {
 
   testWidgets('an older mirror is offered the update on its own page',
       (tester) async {
-    final mirror = _FakeMirror();
-    await tester.runAsync(mirror.start);
-    addTearDown(mirror.close);
-
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
-    late final MirrorDevice device;
-    await tester.runAsync(() async {
-      fixture.lanAt('127.0.0.1:${mirror.port}').version = '0.0.1';
-      device = await fixture.registry.addLan('127.0.0.1', mirror.port);
-    });
+    final device = await fixture.remember('127.0.0.1', '0.0.1');
     expect(device.status?.version, '0.0.1');
 
     await boot(tester, fixture.registry, device);
     await pumpUntil(tester, find.text('Firmware update available'));
 
     expect(find.textContaining('running v0.0.1'), findsOneWidget);
-    expect(find.text('Update to v$bundledVersion'), findsOneWidget);
+    final update = find.widgetWithText(FilledButton, 'Update to v$bundledVersion');
+    expect(tester.widget<FilledButton>(update).onPressed, isNull,
+        reason: 'an authenticated LAN report is not an authorized BLE session');
 
     await tester.tap(find.text('Not now'));
     await tester.pump();
     expect(find.text('Firmware update available'), findsNothing);
-    expect(mirror.receivedOta, isEmpty,
-        reason: 'declining must not start an upload');
   });
 
   testWidgets('a mirror on the bundled version is left alone', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
-    late final MirrorDevice device;
-    await tester.runAsync(() async {
-      fixture.lanAt('127.0.0.1:8080').version = bundledVersion;
-      device = await fixture.registry.addLan('127.0.0.1', 8080);
-    });
+    final device = await fixture.remember('127.0.0.2', bundledVersion);
 
     await boot(tester, fixture.registry, device);
     // The check is asynchronous (the bundle is read, then compared), so give
@@ -131,20 +113,10 @@ void main() {
       (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
-    late final MirrorDevice device;
-    late final _Connection connection;
-    await tester.runAsync(() async {
-      fixture.lanAt('127.0.0.1:8080').version = '0.0.1';
-      await fixture.registry.addLan('127.0.0.1', 8080);
-      // The same mirror, paired over Bluetooth: the version is read over
-      // Wi-Fi the moment a page polls it, while the link the image travels
-      // over is only opened when that page is pushed. The Bluetooth record
-      // folds into the Wi-Fi one, which is the record an update runs through.
-      device = await fixture.registry.addBle(fixture.nearby());
-      expect(device.bleId, isNotNull, reason: 'an update needs this target');
-      connection = device.connection as _Connection;
-      await connection.disconnect();
-    });
+    // The selected owner was enrolled earlier. Its verified LAN status can
+    // raise the offer before the page finishes reconnecting its bound radio.
+    final device = await fixture.remember('127.0.0.3', '0.0.1', reconnectable: true);
+    final connection = device.connection as _Connection;
 
     // The page opens the link when it is pushed; this case holds that open,
     // so the offer is raised while no link is up yet.
@@ -175,18 +147,10 @@ void main() {
       (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
-    late final MirrorDevice device;
-    late final _Connection connection;
-    await tester.runAsync(() async {
-      // A record the other cases in this file do not use: the offer is
-      // suppressed per (record, version) in a process-wide set, so a key
-      // shared with another case would silently hide this one.
-      fixture.lanAt('127.0.0.1:8081').version = '0.0.2';
-      await fixture.registry.addLan('127.0.0.1', 8081);
-      device = await fixture.registry.addBle(fixture.nearby());
-      connection = device.connection as _Connection;
-      await connection.disconnect();
-    });
+    // Offers are suppressed per (record, version): give this case its own
+    // record rather than depending on the order of other widget tests.
+    final device = await fixture.remember('127.0.0.4', '0.0.2', reconnectable: true);
+    final connection = device.connection as _Connection;
 
     // The page opens the link when it is pushed; the offer is raised while the
     // link comes up, so the case below walks the same path an owner does.
@@ -228,6 +192,8 @@ void main() {
 class _Session extends Fake implements BleSession {
   _Session(this.firmwareId, this.onPush);
   final String firmwareId;
+  @override
+  String get ownerId => firmwareId;
   final void Function() onPush;
 
   @override
@@ -262,10 +228,12 @@ class _Session extends Fake implements BleSession {
 class _Connection extends MirrorConnection {
   _Connection({
     super.deviceId,
+    required this.owners,
     super.deviceName,
     super.panelWidth,
     super.panelHeight,
   });
+  final TestOwners owners;
 
   /// The version the link's pong reports before an update.
   String version = '0.0.1';
@@ -305,7 +273,13 @@ class _Connection extends MirrorConnection {
     required String id,
     required String name,
     Duration timeout = const Duration(seconds: 35),
+    String? expectedOwnerId,
+    OwnerCheckPrompt? verifyOwner,
   }) async {
+    if (id != _remoteId || expectedOwnerId != _firmwareId) {
+      throw OwnerAccessException.differentMirror;
+    }
+    if (await owners.read(_firmwareId) == null) throw OwnerAccessException.enroll;
     connects++;
     final held = hold;
     if (held != null) await held.future;
@@ -324,25 +298,20 @@ class _Connection extends MirrorConnection {
   }
 }
 
-/// The registry's LAN transport, scripted per endpoint: every request the app
-/// makes to a mirror goes through it, the firmware upload included, so a case
-/// can see exactly what was asked, and of which address.
+/// An enrolled mirror's scripted LAN status, independent of its BLE link.
 class _Lan extends MirrorLan {
-  _Lan(this.endpoint) : super(endpoint);
+  _Lan(this.endpoint, this.owners) : super(endpoint, ownerId: _firmwareId);
 
   final String endpoint;
+  final TestOwners owners;
 
   /// What the mirror reports; the page's firmware prompt reads this.
   String version = '0.0.1';
 
-  /// Whether this endpoint is a real HTTP server. The LAN cases are, and their
-  /// requests really travel over it; a Bluetooth record's address is a bare IP
-  /// on port 80, where no test server can listen, so those cases are answered
-  /// in memory — and record what the app asked the transport to do.
-  bool overHttp = true;
-
   @override
-  Future<MirrorStatus> status() async => MirrorStatus(
+  Future<MirrorStatus> status() async {
+    if (await owners.read(_firmwareId) == null) throw MirrorApiException('Unknown owner.');
+    return MirrorStatus(
         version: version,
         core: 'core-1',
         ip: '0.0.0.0',
@@ -361,9 +330,9 @@ class _Lan extends MirrorLan {
         flip180: false,
         displayApi: 1,
       );
+  }
 
-  /// A plain black frame: the page's polls fetch one, and this keeps them off
-  /// the real network (the upload is the only exchange that needs it).
+  /// Polls get a plain black frame.
   @override
   Future<MirrorFrame> frame() async => MirrorFrame(
         width: 64,
@@ -382,6 +351,8 @@ class _Fixture {
     dir = Directory.systemTemp.createTempSync('firmware-prompt');
     registry = MirrorDevices(
       connectionFactory: createConnection,
+      readOwner: owners.read,
+      forgetOwner: owners.forget,
       lanFactory: lan,
       browse: ({Duration timeout = const Duration(seconds: 5)}) async* {},
       scan: ({Duration timeout = const Duration(seconds: 6)}) async =>
@@ -391,15 +362,27 @@ class _Fixture {
     );
   }
 
+  final owners = TestOwners()..enroll(_firmwareId);
   late final Directory dir;
   late final MirrorDevices registry;
   final Map<String, _Lan> lans = <String, _Lan>{};
 
-  MirrorLan lan(String endpoint) =>
-      lans.putIfAbsent(endpoint, () => _Lan(endpoint));
+  MirrorLan lan(String endpoint, String ownerId) {
+    if (ownerId != _firmwareId) throw MirrorApiException('Wrong mirror.');
+    return lans[endpoint]!;
+  }
 
-  _Lan lanAt(String endpoint) =>
-      lans.putIfAbsent(endpoint, () => _Lan(endpoint));
+  Future<MirrorDevice> remember(String host, String version, {bool reconnectable = false}) async {
+    final endpoint = '$host:$mirrorHttpsPort';
+    lans[endpoint] = _Lan(endpoint, owners)..version = version;
+    final device = await registry.addLan(host, mirrorHttpsPort, pairedId: _firmwareId);
+    if (reconnectable) {
+      await registry.attachBle(device,
+          BleScanEntry(BluetoothDevice.fromId(_remoteId), 'Mirror $_firmwareId', -40));
+      await device.connection.disconnect();
+    }
+    return device;
+  }
 
   MirrorConnection createConnection({
     String? deviceId,
@@ -408,68 +391,15 @@ class _Fixture {
     int panelHeight = 0,
   }) =>
       _Connection(
+        owners: owners,
         deviceId: deviceId,
         deviceName: deviceName,
         panelWidth: panelWidth,
         panelHeight: panelHeight,
       );
 
-  BleScanEntry nearby({String remoteId = 'REMOTE-1'}) =>
-      BleScanEntry(BluetoothDevice.fromId(remoteId), 'Twirling Elephant', -40);
-
-  Future<MirrorDevice> addLan(String host, int port) =>
-      registry.addLan(host, port);
-
-  Future<MirrorDevice> addBle(String remoteId) =>
-      registry.addBle(nearby(remoteId: remoteId));
-
   void dispose() {
     registry.dispose();
     if (dir.existsSync()) dir.deleteSync(recursive: true);
   }
-}
-
-/// A mirror on the LAN: the image it was sent, and the version it reports
-/// after the reboot. The same contract as firmware/main/net/ota.c and
-/// api_server.c.
-class _FakeMirror {
-  late final HttpServer server;
-  final List<int> receivedOta = <int>[];
-  String version = '9.9.9';
-
-  Future<void> start() async {
-    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.listen((req) async {
-      switch ('${req.method} ${req.uri.path}') {
-        case 'POST /api/ota':
-          receivedOta.addAll(await req
-              .fold<List<int>>(<int>[], (all, chunk) => all..addAll(chunk)));
-          version = nextVersion ?? version;
-          req.response.write(jsonEncode(<String, bool>{'ok': true}));
-        case 'GET /api/status':
-          req.response.headers.contentType = ContentType('application', 'json');
-          req.response.write(jsonEncode(<String, dynamic>{
-            'version': version,
-            'id': _firmwareId,
-            'name': 'Twirling Elephant',
-            'display_api': 1,
-            'mode': 'clock',
-            'base_mode': 'clock',
-            'picture_ready': false,
-            'width': 64,
-            'height': 32,
-          }));
-        default:
-          req.response.statusCode = 404;
-      }
-      await req.response.close();
-    });
-  }
-
-  /// What the mirror reports after the OTA; null when the test does not care.
-  String? nextVersion;
-
-  int get port => server.port;
-
-  Future<void> close() => server.close(force: true);
 }

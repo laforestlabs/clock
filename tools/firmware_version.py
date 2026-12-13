@@ -110,21 +110,22 @@ def inputs_hash() -> str:
     for path in input_files():
         if path in UNHASHED or path.suffix in UNHASHED_SUFFIXES:
             continue
+        # An unstaged tracked deletion and a clean checkout without that path
+        # build the same image. Neither includes the missing file in its stamp.
+        is_link = path.is_symlink()
+        if not is_link and not path.exists():
+            continue
         digest.update(str(path.relative_to(ROOT)).encode())
         digest.update(b"\0")
-        if path.is_symlink():
+        if is_link:
             # The component symlinks only say which source tree the image was
             # built from; the sources they point at are hashed as core/ and
             # gamekit/ in their own right.
             digest.update(b"symlink\0")
             digest.update(os.readlink(path).encode())
-        elif path.exists():
+        else:
             digest.update(b"file\0")
             digest.update(path.read_bytes())
-        else:
-            # Tracked but deleted in the working tree: an absent source is part
-            # of what the tree says the image is built from.
-            digest.update(b"absent\0")
         digest.update(b"\0")
     return digest.hexdigest()
 

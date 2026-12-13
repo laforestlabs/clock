@@ -1,14 +1,14 @@
 // A full-screen "tap where you are" map for the setup wizard's location
 // step, and the manual-coordinate fallback for owners who know their numbers.
 //
-// Tiles come from OpenStreetMap through flutter_map (pure Dart, so the same
-// code runs on phone and desktop). No API key and no account, in keeping with
-// the project's zero-credential stance; the User-Agent is what OSM's tile
-// usage policy asks for, and personal home use is well inside its limits.
+// Interactive tiles come from OpenStreetMap, with the app identified on tile
+// requests and the contributors credited on the map itself.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
+
+import 'provider_credits.dart';
 
 /// Opens the pin picker. Returns the chosen point, or null when cancelled.
 /// [initial] centres the map there (a search the owner did not like, or the
@@ -34,6 +34,17 @@ class PlacePinPage extends StatefulWidget {
 
 class _PlacePinPageState extends State<PlacePinPage> {
   final MapController _controller = MapController();
+  // One provider (and HTTP client) per map. TileLayer closes it on disposal.
+  final _tiles = TileLayer(
+    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    maxNativeZoom: 19,
+    tileProvider: NetworkTileProvider(
+      headers: <String, String>{
+        'User-Agent': 'MirrorDesigner (ESP32 smart mirror companion)',
+      },
+      silenceExceptions: true,
+    ),
+  );
   late LatLng _center;
   late double _zoom;
   LatLng? _pin;
@@ -83,19 +94,7 @@ class _PlacePinPageState extends State<PlacePinPage> {
                     onTap: (_, point) => setState(() => _pin = point),
                   ),
                   children: <Widget>[
-                    TileLayer(
-                      urlTemplate:
-                          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      maxNativeZoom: 19,
-                      // OSM's tile usage policy asks for a recognisable
-                      // User-Agent; flutter_map sets it from this.
-                      userAgentPackageName: 'com.example.mirror_designer',
-                      tileProvider: NetworkTileProvider(
-                        // Tiles that fail to load draw nothing rather than
-                        // throwing over and over; the map still pans.
-                        silenceExceptions: true,
-                      ),
-                    ),
+                    _tiles,
                     if (pin != null)
                       CircleLayer(
                         circles: <CircleMarker<Object>>[
@@ -108,9 +107,6 @@ class _PlacePinPageState extends State<PlacePinPage> {
                           ),
                         ],
                       ),
-                    const SimpleAttributionWidget(
-                      source: Text('© OpenStreetMap contributors'),
-                    ),
                   ],
                 ),
                 if (pin == null)
@@ -135,23 +131,25 @@ class _PlacePinPageState extends State<PlacePinPage> {
                     ),
                   ),
                 SafeArea(
-                  child: Column(
-                    children: <Widget>[
-                      const Spacer(),
-                      Padding(
-                        padding: const EdgeInsets.only(right: 12),
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: Column(
-                            children: <Widget>[
-                              _zoomButton(Icons.add, () => _zoomBy(1)),
-                              const SizedBox(height: 8),
-                              _zoomButton(Icons.remove, () => _zoomBy(-1)),
-                            ],
-                          ),
-                        ),
+                  child: Align(
+                    alignment: Alignment.topRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 8, right: 12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          _zoomButton(Icons.add, () => _zoomBy(1)),
+                          const SizedBox(height: 8),
+                          _zoomButton(Icons.remove, () => _zoomBy(-1)),
+                        ],
                       ),
-                    ],
+                    ),
+                  ),
+                ),
+                const SafeArea(
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: OpenStreetMapCredit(),
                   ),
                 ),
               ],

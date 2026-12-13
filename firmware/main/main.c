@@ -39,8 +39,11 @@
 #include "net/api_server.h"
 #include "net/ota.h"
 #include "net/flash_write.h"
+#include "net/owner_identity.h"
 #if CONFIG_BT_ENABLED
 #include "net/ble.h"
+#include "net/owner_bonds.h"
+#include "net/owner_panel.h"
 #endif
 #include "panel.h"
 #include "providers/air.h"
@@ -111,6 +114,9 @@ static void render_task(void *arg)
     uint32_t frame_sequence = 0;
     bool was_synced = false;
     bool valid_marked = false;
+#if CONFIG_BT_ENABLED
+    bool private_frame = false;
+#endif
 
     for (;;) {
         /*
@@ -156,7 +162,11 @@ static void render_task(void *arg)
          * first-frame OTA acknowledgement below, so the panel driver is
          * entered exactly once per frame.
          */
+#if CONFIG_BT_ENABLED
+        const bool game = ble_game_service();
+#else
         const bool game = game_runner_service();
+#endif
         if (game) {
             game_runner_render(&canvas);
         } else if (!display_store_render_picture(&canvas)) {
@@ -180,22 +190,29 @@ static void render_task(void *arg)
          * Uploaded picture bytes enter the canvas before this transform, so
          * the gamma curve is applied to them exactly once, here.
          */
-        ml_canvas_export_rgb888(&canvas, 255, rgb);
-
-        /*
-         * Hand the frame to the preview snapshot before the blit, which
-         * rotates and channel-swaps rgb in place for the shift registers:
-         * the copy has to be the picture as the app should draw it, not the
-         * panel's wiring. This is a cheap no-op unless the app is asking for
-         * a frame, and it never touches a snapshot the LAN handler is still
-         * sending. presented() after the blit is what makes a leased frame
-         * one the panel really showed.
-         */
-        frame_snapshot_prepare(rgb, w, h, frame_sequence++,
-                               panel_get_brightness(), mirror_config_flip180(),
-                               shown_mode);
-        panel_blit_rgb888(rgb);
-        frame_snapshot_presented();
+#if CONFIG_BT_ENABLED
+        /* The secret overlay is never in the normal/game/picture canvas.
+         * Only a freshly exported ordinary frame may enter the snapshot. */
+        if (!owner_panel_export(&canvas, rgb)) {
+            if (panel_get_brightness() < 64) panel_set_brightness(64);
+            panel_blit_rgb888(rgb);
+            private_frame = true;
+        } else
+#endif
+        {
+#if CONFIG_BT_ENABLED
+            if (private_frame) {
+                panel_set_brightness(mirror_config_effective_brightness(layout.brightness));
+                private_frame = false;
+            }
+#else
+            ml_canvas_export_rgb888(&canvas, 255, rgb);
+#endif
+            frame_snapshot_prepare(rgb, w, h, frame_sequence++,
+                                   panel_get_brightness(), mirror_config_flip180(), shown_mode);
+            panel_blit_rgb888(rgb);
+            frame_snapshot_presented();
+        }
 
         /*
          * The first frame on the panel is the proof that this image boots:
@@ -259,15 +276,8 @@ void app_main(void)
     ESP_ERROR_CHECK(ble_commit_init());
 #endif
 
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        /* Happens after a partition table change, which this project has
-         * already done once by moving to an OTA-capable layout. */
-        ESP_LOGW(TAG, "erasing NVS: %s", esp_err_to_name(err));
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(err);
+    /* Storage failure is not authorization to erase ownership or user data. */
+    ESP_ERROR_CHECK(nvs_flash_init());
 
     /* Before the render task, which reads through it every frame. */
     ESP_ERROR_CHECK(model_store_init());
@@ -302,6 +312,12 @@ void app_main(void)
      * clock sync below: the brightness override must win from the first
      * frame, and sntp_time_start() needs the zone set. */
     ESP_ERROR_CHECK(mirror_config_init());
+    /* Provision the unique identity before the RF/ADC starts, and finish
+     * any interrupted revocation before a transport can accept a request. */
+    ESP_ERROR_CHECK(owner_identity_init());
+#if CONFIG_BT_ENABLED
+    ESP_ERROR_CHECK(owner_bonds_boot());
+#endif
 
     /*
      * The stored picture and the saved base display (clock or picture).
@@ -354,15 +370,14 @@ void app_main(void)
      * crash or a failure to allocate reverts to the previous image.
      */
 
-    /*
-     * Provisioning owns the WiFi lifecycle: it joins the saved network, or
-     * opens a captive-portal setup access point when nothing is saved or the
-     * saved network does not answer. Either way it returns quickly and the
-     * render task keeps drawing placeholders throughout.
-     */
+    /* Saved networks reconnect; first boot waits for the owner over BLE.
+     * No failure mode opens a setup AP, DNS responder or HTTP portal. */
     ESP_ERROR_CHECK(provision_init());
-    ESP_ERROR_CHECK(provision_start());
+    /* Register for GOT_IP before provisioning can start the station. Otherwise
+     * a fast association can leave providers waiting forever for the clock. */
+    ESP_ERROR_CHECK(wifi_init());
     sntp_time_start();
+    ESP_ERROR_CHECK(provision_start());
 
     /*
      * Data providers last. They tolerate being offline, backing off and

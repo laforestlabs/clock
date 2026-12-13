@@ -3,18 +3,12 @@
 // precise than a name, and still end up with the decimal degrees the weather
 // provider needs.
 //
-// Geocoding goes to Open-Meteo's free search API, the same provider the
-// firmware's weather already talks to: no API key, no signup, no second
-// vendor to trust, which keeps the project's zero-weather-credential stance
-// intact. The response carries an IANA timezone name, so the wizard can also
-// preselect the mirror's POSIX TZ instead of asking the owner to know it; the
-// firmware only accepts POSIX strings (see the MIRROR_TIMEZONE Kconfig help),
-// hence [posixTzForIana].
+// The phone sends a city or ZIP to Open-Meteo only after the owner agrees to
+// search. Geocoding results can include a country and IANA timezone; the
+// firmware uses POSIX strings (see [posixTzForIana]).
 //
-// The same provider's forecast endpoint also answers a bare coordinate pair's
-// IANA zone (see [timezoneIanaForCoordinates]), which is how a GPS fix or a map
-// pin gets a timezone at all: the geocoder is a name search and knows nothing
-// about a point.
+// An optional, separately confirmed forecast request can resolve a point's
+// timezone. Manual coordinates and device positions need neither service.
 //
 // The fetcher is injectable so the wizard's logic is testable without a
 // network, like the rest of the protocol layer.
@@ -102,6 +96,8 @@ Future<String> _httpFetcher(Uri url) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     final req = await client.getUrl(url).timeout(const Duration(seconds: 10));
+    // Consent is for this HTTPS endpoint, not a redirect to another recipient.
+    req.followRedirects = false;
     req.headers.set(HttpHeaders.userAgentHeader, 'mirror-designer-setup');
     final resp = await req.close().timeout(const Duration(seconds: 10));
     final body = await resp.transform(utf8.decoder).join();
@@ -152,6 +148,7 @@ Future<List<GeocodeResult>> geocodeSearch(
   String query, {
   GeoFetcher fetcher = _httpFetcher,
 }) async {
+  // A direct point is local even for callers using this service directly.
   final direct = parseCoordinateQuery(query);
   if (direct != null) return <GeocodeResult>[direct];
 

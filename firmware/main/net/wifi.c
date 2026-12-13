@@ -31,7 +31,6 @@ static bool s_init_done = false;
  * immediately after esp_wifi_init(), so a "mode is NULL" test would silently
  * skip the start and leave the radio silent while every API call returns OK. */
 static bool s_started = false;
-static bool s_autoreconnect = true;
 
 /* Last-known-good association, persisted in NVS. Used at boot to skip the
  * full-channel scan and go straight to the AP we joined before. */
@@ -81,6 +80,7 @@ static bool sta_hint_load(sta_hint_t *hint)
 static void reconnect_cb(void *arg)
 {
     (void)arg;
+    if (s_ssid[0] == '\0') return;
     netlog_record(NETLOG_EVT_WIFI_CONNECTING, 0, s_retries);
     esp_wifi_connect();
 }
@@ -98,11 +98,10 @@ static void on_wifi_event(void *arg, esp_event_base_t base,
 
     switch (id) {
     case WIFI_EVENT_STA_START:
-        /* No credentials configured (setup-portal mode): stay quiet instead
-         * of trying to join a blank SSID on a timer. */
+        /* No credentials yet: leave the station available for scans. */
         if (s_ssid[0] == '\0') break;
 
-        ESP_LOGI(TAG, "connecting to \"%s\"", s_ssid);
+        ESP_LOGI(TAG, "connecting to saved network");
         esp_wifi_connect();
         netlog_record(NETLOG_EVT_WIFI_CONNECTING, 0, s_retries);
         break;
@@ -119,9 +118,7 @@ static void on_wifi_event(void *arg, esp_event_base_t base,
             memcpy(hint.ssid, ev->ssid, ev->ssid_len);
             hint.ssid[ev->ssid_len] = '\0';
             sta_hint_save(&hint);
-            ESP_LOGI(TAG, "cached AP %02x:%02x:%02x:%02x:%02x:%02x channel %u",
-                     hint.bssid[0], hint.bssid[1], hint.bssid[2],
-                     hint.bssid[3], hint.bssid[4], hint.bssid[5], hint.channel);
+            ESP_LOGI(TAG, "cached access point on channel %u", hint.channel);
         }
         netlog_record(NETLOG_EVT_WIFI_CONNECTED, wifi_rssi(),
                       ev != NULL ? ev->channel : 0);
@@ -162,35 +159,10 @@ static void on_wifi_event(void *arg, esp_event_base_t base,
         /* Log the reason code: 15 (4WAY_HANDSHAKE_TIMEOUT) almost always means
          * a wrong password, while 201 (NO_AP_FOUND) means a wrong SSID or the
          * radio cannot see the AP. Guessing between those wastes real time. */
-        if (s_autoreconnect) {
-            ESP_LOGW(TAG, "disconnected, reason %d, attempt %d, retrying in %dms",
-                     reason, s_retries, wait);
-        } else {
-            ESP_LOGW(TAG, "disconnected, reason %d, auto-reconnect is off",
-                     reason);
-        }
-
-        /*
-         * Armed on a timer rather than slept through here. Handlers run on the
-         * shared default event loop task, so blocking for the 30 seconds this
-         * backs off to would hold up dispatch of every other event in the
-         * system, GOT_IP among them, and can back the event queue up behind us.
-         *
-         * With auto-reconnect off, nothing retries from here at all: the setup
-         * portal owns the radio while it is open, and it reconnects by calling
-         * wifi_connect_to() when the owner submits credentials. An immediate
-         * esp_wifi_connect() would fail without pause — the portal opens
-         * precisely when the saved network stopped answering — and keep the
-         * radio too busy to finish the scans its network list is built from.
-         */
-        if (s_autoreconnect) {
-            if (s_reconnect != NULL) {
-                esp_timer_stop(s_reconnect);   /* no-op when it is not running */
-                esp_timer_start_once(s_reconnect, (int64_t)wait * 1000);
-            } else {
-                /* No backoff timer to arm; a retry now is all that is left. */
-                esp_wifi_connect();
-            }
+        if (s_ssid[0] != '\0') {
+            ESP_LOGW(TAG, "disconnected, reason %d, retry in %dms", reason, wait);
+            esp_timer_stop(s_reconnect);
+            esp_timer_start_once(s_reconnect, (int64_t)wait * 1000);
         }
 
         netlog_record(NETLOG_EVT_WIFI_DISCONNECTED, 0, reason);
@@ -229,13 +201,14 @@ esp_err_t wifi_init(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
-    /* Created up front even though the setup access point is only used when
-     * provisioning: attaching a netif mid-flight is the kind of ordering
-     * subtlety that shows up as a DHCP failure on a customer's kitchen table. */
-    esp_netif_create_default_wifi_ap();
 
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    /* The binary Wi-Fi driver logs the joined SSID and BSSID at INFO. */
+    esp_log_level_set("wifi", ESP_LOG_ERROR);
     ESP_ERROR_CHECK(esp_wifi_init(&init));
+    /* The mirror namespace is the only credential store we write. On
+     * Forget, also clear driver data left by older firmware. */
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 
     ESP_ERROR_CHECK(esp_event_handler_instance_register(
         WIFI_EVENT, ESP_EVENT_ANY_ID, &on_wifi_event, NULL, NULL));
@@ -296,18 +269,21 @@ esp_err_t wifi_connect(const char *ssid, const char *password)
     s_retries = 0;
     snprintf(s_ip, sizeof(s_ip), "0.0.0.0");
 
-    if (s_reconnect != NULL) esp_timer_stop(s_reconnect);   /* no-op when idle */
+    esp_timer_stop(s_reconnect);
 
     if (!s_started) {
-        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+        err = esp_wifi_set_mode(WIFI_MODE_STA);
+        if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+        if (err != ESP_OK) return err;
 
         /* Modem sleep would save power, but it adds latency to every poll and
          * this device is mains powered by necessity: the panel alone draws
          * amps. */
-        ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+        err = esp_wifi_set_ps(WIFI_PS_NONE);
+        if (err != ESP_OK) return err;
 
-        ESP_ERROR_CHECK(esp_wifi_start());
+        err = esp_wifi_start();
+        if (err != ESP_OK) return err;
         s_started = true;
     } else {
         /* Reconfigure and rejoin. esp_wifi_set_config refuses while the
@@ -322,57 +298,38 @@ esp_err_t wifi_connect(const char *ssid, const char *password)
             if (cerr == ESP_ERR_WIFI_STATE) vTaskDelay(pdMS_TO_TICKS(10));
         }
         if (cerr != ESP_OK) return cerr;
-        esp_wifi_connect();
+        if (s_ssid[0] != '\0') return esp_wifi_connect();
     }
     return ESP_OK;
 }
 
-esp_err_t wifi_start_ap(const char *ssid, const char *password)
+esp_err_t wifi_forget(void)
 {
-    esp_err_t err = wifi_init();
-    if (err != ESP_OK) return err;
-
-    wifi_config_t ap = {0};
-    strncpy((char *)ap.ap.ssid, ssid, sizeof(ap.ap.ssid) - 1);
-    ap.ap.ssid_len = (uint8_t)strnlen(ssid, sizeof(ap.ap.ssid));
-    ap.ap.channel = 1;
-    ap.ap.max_connection = 4;
-    if (password[0] == '\0') {
-        ap.ap.authmode = WIFI_AUTH_OPEN;
-    } else {
-        strncpy((char *)ap.ap.password, password, sizeof(ap.ap.password) - 1);
-        ap.ap.authmode = WIFI_AUTH_WPA_WPA2_PSK;
-    }
-
-    if (!s_started) {
-        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
-        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
-        ESP_ERROR_CHECK(esp_wifi_start());
-        s_started = true;
-    } else {
-        /* The station is already running (saved credentials failed or were
-         * re-entered). Adding the AP alongside it is a runtime mode change,
-         * which the driver supports while running. */
-        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
-        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
-    }
-    return ESP_OK;
-}
-
-void wifi_forget(void)
-{
-    if (s_reconnect != NULL) esp_timer_stop(s_reconnect);
-
-    s_ssid[0] = '\0';
-    s_connected = false;
+    esp_timer_stop(s_reconnect);
+    memset(s_ssid, 0, sizeof(s_ssid));
+    memset(s_pass, 0, sizeof(s_pass));
+    s_fast_connect = s_connected = false;
     s_retries = 0;
     snprintf(s_ip, sizeof(s_ip), "0.0.0.0");
+    if (s_started) esp_wifi_disconnect();
 
-    if (!s_started) return;
-
+    /* Pre-owner firmware used WIFI_STORAGE_FLASH. A RAM-only blank station
+     * config would leave that driver's copy readable after a factory reset. */
     wifi_config_t blank = {0};
-    esp_wifi_disconnect();
-    esp_wifi_set_config(WIFI_IF_STA, &blank);
+    esp_err_t err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+    if (err != ESP_OK) return err;
+    err = esp_wifi_set_config(WIFI_IF_STA, &blank);
+    const esp_err_t ram = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+    if (err != ESP_OK) return err;
+    if (ram != ESP_OK) return ram;
+    nvs_handle_t h;
+    err = nvs_open(WIFI_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = nvs_erase_key(h, WIFI_NVS_KEY_HINT);
+    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
 }
 
 bool wifi_is_connected(void)
@@ -397,12 +354,4 @@ const char *wifi_ip(void)
 void wifi_set_observer(wifi_observer_t obs)
 {
     s_observer = obs;
-}
-
-void wifi_set_autoreconnect(bool enabled)
-{
-    s_autoreconnect = enabled;
-    if (!enabled && s_reconnect != NULL) {
-        esp_timer_stop(s_reconnect);   /* drop any pending retry */
-    }
 }

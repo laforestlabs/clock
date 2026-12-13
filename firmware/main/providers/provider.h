@@ -40,6 +40,8 @@ typedef struct {
     /*
      * Do the work. Runs on the provider task and may block on the network.
      * Must not hold the model lock across I/O.
+     * ESP_ERR_NOT_FINISHED defers a poll without recording a success or
+     * failure when the clock becomes unusable before the request.
      */
     esp_err_t (*refresh)(void);
 

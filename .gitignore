@@ -34,11 +34,8 @@ designer/build/
 designer/.flutter-plugins
 designer/.flutter-plugins-dependencies
 designer/pubspec.lock
-jumpman_editor/.dart_tool/
-jumpman_editor/build/
-jumpman_editor/.flutter-plugins
-jumpman_editor/.flutter-plugins-dependencies
-jumpman_editor/pubspec.lock
+# Keep private projects and generated output from the retired editor local.
+jumpman_editor/
 font_designer/.dart_tool/
 font_designer/build/
 font_designer/.flutter-plugins
@@ -59,9 +56,6 @@ designer/ios/
 designer/linux/
 designer/macos/
 designer/windows/
-jumpman_editor/linux/
-jumpman_editor/macos/
-jumpman_editor/windows/
 font_designer/linux/
 font_designer/macos/
 font_designer/windows/

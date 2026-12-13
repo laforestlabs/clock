@@ -1,9 +1,7 @@
 // Adding a mirror: an address on the network, or a Bluetooth device nearby.
 //
-// Two ways in, and they mean different things. A LAN address is a mirror that
-// answers on Wi-Fi already; a nearby Bluetooth device is paired to a record
-// only after it confirms the same firmware identity, so picking the wrong
-// radio can never bind two mirrors together.
+// A LAN address is only a hint. The phone enrolls an owner from an explicit
+// selection of a nearby radio and physical panel proof, not from discovery.
 //
 // Scanning and its permission request start from an explicit tap here.
 // The dashboard also warns when the Bluetooth radio is off.
@@ -11,37 +9,27 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../services/mirror_ble.dart';
 import '../services/mirror_devices.dart';
-import 'ble_prompt.dart';
+import '../services/mirror_lan.dart' show mirrorHttpsPort;
+import '../services/mirror_owner.dart' show mirrorPairingWindow;
+import 'owner_pairing.dart';
 
-/// Splits what the owner typed into a host and a port.
-///
-/// Accepts `192.168.1.50`, `smart-mirror-ab12.local` and `192.168.1.50:8080`;
-/// a port inside the address wins over the port field, because it is the more
-/// specific thing the owner typed. Returns null when there is nothing usable
-/// to try.
-({String host, int port})? parseMirrorAddress(String input,
-    {String port = ''}) {
-  var host = input.trim();
-  var portText = port.trim();
-  if (host.isEmpty) return null;
-
-  final colon = host.lastIndexOf(':');
-  if (colon > 0) {
-    final tail = host.substring(colon + 1);
-    if (int.tryParse(tail) != null) {
-      host = host.substring(0, colon);
-      portText = tail;
-    }
+/// The mirror serves HTTPS on one port. An address is only a location hint;
+/// it never chooses a certificate or allows HTTP, paths or embedded userinfo.
+({String host, int port})? parseMirrorAddress(String input) {
+  final address = input.trim();
+  if (address.isEmpty || RegExp(r'[\s\\/@?#%]').hasMatch(address) ||
+      address.endsWith(':')) return null;
+  try {
+    final uri = Uri.parse('https://$address');
+    if (uri.host.isEmpty || uri.port != mirrorHttpsPort) return null;
+    final host = uri.host.contains(':') ? '[${uri.host}]' : uri.host;
+    return (host: host, port: mirrorHttpsPort);
+  } on FormatException {
+    return null;
   }
-
-  final parsed = portText.isEmpty ? 80 : int.tryParse(portText);
-  if (parsed == null || parsed <= 0 || parsed > 65535) return null;
-  if (host.isEmpty) return null;
-  return (host: host, port: parsed);
 }
 
 class AddDeviceScreen extends StatefulWidget {
@@ -49,9 +37,7 @@ class AddDeviceScreen extends StatefulWidget {
 
   final MirrorDevices devices;
 
-  /// When set, this screen pairs a nearby Bluetooth device with an existing
-  /// record (a LAN tile with no Bluetooth alias yet) instead of adding a new
-  /// one. The candidate must confirm the record's firmware identity.
+  /// Attach to or recover an existing tile, not an arbitrary new identity.
   final MirrorDevice? pairWith;
 
   @override
@@ -60,10 +46,12 @@ class AddDeviceScreen extends StatefulWidget {
 
 class _AddDeviceScreenState extends State<AddDeviceScreen> {
   final TextEditingController _host = TextEditingController();
-  final TextEditingController _port = TextEditingController();
+  String? _addressOwnerId;
 
   final List<BleScanEntry> _nearby = <BleScanEntry>[];
-  bool _adding = false;
+  bool _addingAddress = false;
+  bool _addingBle = false;
+  bool get _adding => _addingAddress || _addingBle;
   bool _scanning = false;
   bool _searching = false;
   String? _error;
@@ -84,29 +72,30 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   @override
   void dispose() {
     _host.dispose();
-    _port.dispose();
     super.dispose();
   }
 
   Future<void> _addManual() async {
-    final parsed = parseMirrorAddress(_host.text, port: _port.text);
+    if (_adding) return;
+    final parsed = parseMirrorAddress(_host.text);
     if (parsed == null) {
-      setState(() => _error = 'Enter an address like 192.168.1.50 or '
-          '192.168.1.50:8080.');
+      setState(() => _error = 'Enter a hostname or IP address, such as '
+          '192.168.1.50. Only HTTPS port 443 is supported.');
       return;
     }
     setState(() {
-      _adding = true;
+      _addingAddress = true;
       _error = null;
     });
     try {
-      final device = await widget.devices.addLan(parsed.host, parsed.port);
+      final device = await widget.devices.addLan(parsed.host, parsed.port,
+          pairedId: _addressOwnerId);
       if (!mounted) return;
       Navigator.of(context).pop(device);
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _adding = false;
+        _addingAddress = false;
         _error = describeRegistryError(e);
       });
     }
@@ -119,17 +108,8 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       _nearby.clear();
     });
     try {
-      if (!await FlutterBluePlus.isSupported) {
-        if (!mounted) return;
-        setState(() => _error = 'This device has no Bluetooth.');
-        return;
-      }
-      if (!mounted) return;
-      if (!await ensureBluetoothOn(context)) {
-        if (!mounted) return;
-        setState(() => _error = 'Bluetooth is off; turn it on to scan.');
-        return;
-      }
+      // The registry requests runtime permissions first; the Android scanner
+      // can then determine the real adapter state and offer its system prompt.
       final found = await widget.devices.scanBle();
       if (!mounted) return;
       setState(() => _nearby.addAll(found));
@@ -144,16 +124,31 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   Future<void> _pick(BleScanEntry entry) async {
     if (_adding) return;
     setState(() {
-      _adding = true;
+      _addingBle = true;
       _error = null;
     });
     final pairing = widget.pairWith;
+    final sinceConsent = Stopwatch();
+    Future<String?> check({required bool replacing}) async {
+      final remaining = mirrorPairingWindow - sinceConsent.elapsed;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true ||
+          remaining <= Duration.zero) return null;
+      final entered = await askOwnerCheck(context, replacing: replacing, remaining: remaining);
+      return mounted && sinceConsent.elapsed < mirrorPairingWindow ? entered : null;
+    }
     try {
+      final label = entry.name.isEmpty ? 'this mirror' : entry.name;
+      final proceed = await confirmOwnerPairing(context, label);
+      if (!mounted || !proceed) {
+        if (mounted) setState(() => _addingBle = false);
+        return;
+      }
+      sinceConsent.start();
       final MirrorDevice device;
       if (pairing == null) {
-        device = await widget.devices.addBle(entry);
+        device = await widget.devices.addBle(entry, verifyOwner: check);
       } else {
-        await widget.devices.attachBle(pairing, entry);
+        await widget.devices.attachBle(pairing, entry, verifyOwner: check);
         device = pairing.mergedInto ?? pairing;
       }
       if (!mounted) return;
@@ -161,29 +156,25 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _adding = false;
+        _addingBle = false;
         _error = describeRegistryError(e);
       });
     }
   }
 
-  /// Runs the LAN browse. Confirmed mirrors add themselves to the registry as
-  /// the browse finds them, so this reports rather than lists.
+  /// An advertisement may locate an enrolled mirror, never add a new owner.
   Future<void> _searchNetwork() async {
     setState(() {
       _searching = true;
       _note = null;
     });
-    final before = widget.devices.devices.length;
     await widget.devices.refreshDiscovery();
     if (!mounted) return;
-    final added = widget.devices.devices.length - before;
     setState(() {
       _searching = false;
       _note = widget.devices.discoveryError ??
-          (added > 0
-              ? 'Found $added mirror${added == 1 ? '' : 's'}.'
-              : 'No new mirrors answered.');
+          'Finished looking for paired mirrors on this network. '
+          'Use Bluetooth to pair a new one.';
     });
   }
 
@@ -191,107 +182,23 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final pairing = widget.pairWith;
+    final known = widget.devices.devices.where((d) => !d.removed && d.id != null);
     return Scaffold(
       appBar: AppBar(
         title: Text(pairing == null ? 'Add device' : 'Connect Bluetooth'),
+        actions: [IconButton(tooltip: 'Pairing help', icon: const Icon(Icons.help_outline),
+            onPressed: () => showOwnerPairingHelp(context))],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: <Widget>[
-          if (pairing != null) ...<Widget>[
-            Text(
-              'Pair ${pairing.displayName} with Bluetooth',
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Games and the setup wizard run over Bluetooth. The mirror this '
-              'phone connects to must be the same one at '
-              '${pairing.endpoint ?? 'this record'}, so its identity is '
-              'checked before anything is sent.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-          ] else ...<Widget>[
-            Text('On this network', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(
-              'Mirrors advertising themselves are found automatically. You '
-              'can also type the address shown in the mirror\'s own setup '
-              'screen.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _host,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: 'Address',
-                      hintText: '192.168.1.50',
-                      border: OutlineInputBorder(),
-                    ),
-                    onSubmitted: (_) => unawaited(_addManual()),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: _port,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Port',
-                      hintText: '80',
-                      border: OutlineInputBorder(),
-                    ),
-                    onSubmitted: (_) => unawaited(_addManual()),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            // A Wrap, not a Row: two labelled buttons do not fit a phone at
-            // large text scale, and an overflow stripe is not a layout.
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: <Widget>[
-                FilledButton.icon(
-                  onPressed: _adding ? null : () => unawaited(_addManual()),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add address'),
-                ),
-                OutlinedButton.icon(
-                  onPressed:
-                      _searching ? null : () => unawaited(_searchNetwork()),
-                  icon: _searching
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.wifi_find),
-                  label: const Text('Search network'),
-                ),
-              ],
-            ),
-            if (_note != null) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(_note!, style: theme.textTheme.bodySmall),
-            ],
-            const Divider(height: 32),
-          ],
           Row(
             children: <Widget>[
               Expanded(
                 child: Text('Nearby', style: theme.textTheme.titleMedium),
               ),
               TextButton.icon(
-                onPressed: _scanning ? null : () => unawaited(_scan()),
+                onPressed: _scanning || _adding ? null : () => unawaited(_scan()),
                 icon: _scanning
                     ? const SizedBox(
                         width: 16,
@@ -304,6 +211,13 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          if (_addingBle)
+            Semantics(
+              liveRegion: true,
+              child: const Text('Watch the mirror. When it shows BT PIN, open the '
+                  'Bluetooth pairing notification on your phone if Android '
+                  'has not opened a dialog. Enter CHECK here afterward.'),
+            ),
           if (_error != null) ...<Widget>[
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -337,6 +251,74 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                 enabled: !_adding,
                 onTap: () => unawaited(_pick(entry)),
               ),
+          if (pairing != null)
+            Text('Select the Bluetooth radio for ${pairing.displayName}. '
+                'The mirror must prove its identity before this record changes.')
+          else ...<Widget>[
+            const Divider(height: 32),
+            Text('On this network', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Text(
+              'An address alone cannot unlock a mirror. Choose a saved mirror '
+              'to verify its address with its owner credentials, or remember '
+              'a new address and pair over Bluetooth before using it.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            if (known.isNotEmpty)
+              DropdownButtonFormField<String>(
+                initialValue: _addressOwnerId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Mirror for this address'),
+                items: [
+                  const DropdownMenuItem<String>(value: null, child: Text('New address only')),
+                  for (final d in known)
+                    DropdownMenuItem(value: d.id,
+                      child: Text('${d.displayName} · ${d.id}', overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: _adding ? null : (id) => setState(() => _addressOwnerId = id),
+              ),
+            TextField(
+              controller: _host,
+              autocorrect: false,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'Address', hintText: '192.168.1.50',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => unawaited(_addManual()),
+            ),
+            const SizedBox(height: 12),
+            // A Wrap, not a Row: two labelled buttons do not fit a phone at
+            // large text scale, and an overflow stripe is not a layout.
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: <Widget>[
+                FilledButton.icon(
+                  onPressed: _adding ? null : () => unawaited(_addManual()),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add address'),
+                ),
+                OutlinedButton.icon(
+                  onPressed:
+                      _searching ? null : () => unawaited(_searchNetwork()),
+                  icon: _searching
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.wifi_find),
+                  label: const Text('Find paired mirrors'),
+                ),
+              ],
+            ),
+            if (_note != null) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(_note!, style: theme.textTheme.bodySmall),
+            ],
+          ],
         ],
       ),
     );

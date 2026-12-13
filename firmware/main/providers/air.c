@@ -10,7 +10,6 @@
 #include "mirror/json.h"
 #include "model_store.h"
 #include "net/http_get.h"
-#include "net/sntp_time.h"
 #include "sdkconfig.h"
 #include "netlog.h"
 #include "net/wifi.h"
@@ -99,25 +98,17 @@ static bool hourly_pollen(const ml_json *j, int hourly, const char *key,
 static esp_err_t air_refresh(void)
 {
     char url[512];
-    /*
-     * HTTPS by default, and http_get.c attaches the root bundle, so the
-     * response is verified. The exception is the first fetch after a reboot,
-     * when the clock is still unknown: a certificate's dates cannot be checked
-     * against 1970, and this fetch may be the one that sets the clock from its
-     * own Date header. The request and the coordinates leak to the network in
-     * that one exchange, exactly as the weather provider's first fetch does.
-     */
-    const char *scheme = sntp_time_is_synced() ? "https" : "http";
     snprintf(url, sizeof(url),
-             "%s://air-quality-api.open-meteo.com/v1/air-quality"
+             "https://air-quality-api.open-meteo.com/v1/air-quality"
              "?latitude=%s&longitude=%s"
              "&current=european_aqi,us_aqi,pm2_5,pm10,uv_index"
              "&hourly=alder_pollen,birch_pollen,grass_pollen"
              "&forecast_hours=1&timezone=auto",
-             scheme, mirror_config_latitude(), mirror_config_longitude());
+             mirror_config_latitude(), mirror_config_longitude());
 
     size_t len = 0;
-    esp_err_t err = http_get(url, NULL, s_body, RESPONSE_CAP, &len, NULL, 10000);
+    esp_err_t err = http_get(url, s_body, RESPONSE_CAP, &len, NULL, 10000);
+    if (err == ESP_ERR_NOT_FINISHED) return err;
     if (err != ESP_OK) {
         int cls = NETLOG_ERR_CONNECT;
         if (err == ESP_ERR_INVALID_RESPONSE) cls = NETLOG_ERR_HTTP;
@@ -189,10 +180,6 @@ static esp_err_t air_refresh(void)
     model_store_lock();
     model_store_locked()->air = a;
     model_store_unlock();
-
-    ESP_LOGI(TAG, "AQI %d (US %d), pm2.5 %.1f, pm10 %.1f, UV %.1f, pollen %s",
-             a.aqi, a.aqi_us, (double)a.pm2_5, (double)a.pm10,
-             (double)a.uv_index, have_pollen ? "available" : "unavailable");
 
     netlog_record(NETLOG_EVT_AIR_FETCH_OK, wifi_rssi(), 0);
     return ESP_OK;

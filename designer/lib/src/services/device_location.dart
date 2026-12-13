@@ -24,6 +24,10 @@ class DeviceLocationException implements Exception {
   String toString() => message;
 }
 
+/// A hundredth of a degree is enough for a weather location or a timezone
+/// suggestion. Do not copy a more precise phone fix into a mirror setting.
+double approximateDegrees(double degrees) => (degrees * 100).round() / 100;
+
 /// This device's own position, for the wizard's GPS source.
 ///
 /// Throws [DeviceLocationException] with an actionable sentence: services off,
@@ -49,18 +53,22 @@ Future<LatLng> currentDeviceLocation() async {
     }
     final position = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.medium,
+        accuracy: LocationAccuracy.low,
         timeLimit: Duration(seconds: 15),
       ),
     );
-    return LatLng(position.latitude, position.longitude);
+    // Even a low-power request can return a precise cached fix. Only keep
+    // hundredths of a degree for the mirror, including on older Android
+    // versions where a fine permission is also needed for Bluetooth scans.
+    return LatLng(approximateDegrees(position.latitude),
+        approximateDegrees(position.longitude));
   } on DeviceLocationException {
     rethrow;
   } on TimeoutException {
     throw const DeviceLocationException(
         'Timed out waiting for a position fix.');
-  } catch (e) {
-    // Includes MissingPluginException on a host with no provider.
-    throw DeviceLocationException('Could not get a position: $e');
+  } on Exception {
+    throw const DeviceLocationException(
+        'Could not get a position. Try a city or enter coordinates instead.');
   }
 }

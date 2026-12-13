@@ -18,9 +18,9 @@
 //                 source knew one).
 //
 // The later steps prefill from what came before them but never lock the
-// owner in: every prefill is an ordinary editable control, and a zone that
-// arrives after the owner moved on still lands. The WiFi step advances by
-// itself the moment the mirror confirms it joined, and a failure keeps the
+// owner in: every prefill is an ordinary editable control. Skip discards the
+// location and its suggestions. The WiFi step advances by itself when the
+// mirror confirms it joined, and a failure keeps the
 // owner on the step with the network list still in front of them. WiFi is
 // skipped when [includeWifi] is false (the device already has credentials and
 // the owner reran setup to fix its name, location or display).
@@ -157,18 +157,14 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
   /// The picker's current choice; null until one of the three sources lands.
   LocationChoice? _choice;
 
-  /// True when the chosen point's zone could not be turned into a POSIX
-  /// string (unknown to the preset table, or the lookup failed). The display
-  /// step says so rather than leaving the owner with a silent UTC clock.
-  bool _tzUnmapped = false;
-
   // ------------------------------------------------------------ display step
 
   String? _presetTz;
   late final TextEditingController _tzCustom;
   bool _tzTouched = false;
-  bool _clock12h = true;
-  bool _tempF = true;
+  bool? _clock12h;
+  bool? _tempF;
+  bool _tempTouched = false;
 
   @override
   void initState() {
@@ -215,31 +211,23 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       return;
     }
     setState(() {
+      if (_step == SetupStep.location) {
+        _choice = null;
+        _deriveFromLocation();
+      }
       _stepIndex--;
       _note = null;
     });
   }
 
-  /// Prefill the display step from wherever the location choice landed,
-  /// unless the owner already changed those controls by hand. Callers wrap
-  /// this in setState; it mutates state only.
+  /// Run only when leaving the location step, never from a late lookup.
+  /// Untouched fields without a suggestion leave the mirror's values alone.
   void _deriveFromLocation() {
-    final choice = _choice;
-    if (choice == null) return;
-    final f = tempFForCountry(choice.countryCode);
-    if (f != null) _tempF = f;
-    final tz = posixTzForIana(choice.timezoneIana);
-    _tzUnmapped = tz == null;
-    if (tz == null || _tzTouched) return;
-    final presetValues = kTimezonePresets.map((p) => p.tz).toSet();
-    if (presetValues.contains(tz)) {
-      _presetTz = tz;
-    } else {
-      // A derived zone outside the presets: show it in the custom field so
-      // the owner can see what will be pushed rather than a silent guess.
-      _presetTz = '';
-      _tzCustom.text = tz;
-    }
+    if (!_tempTouched) _tempF = tempFForCountry(_choice?.countryCode);
+    if (_tzTouched) return;
+    final tz = posixTzForIana(_choice?.timezoneIana);
+    _presetTz = tz == null || kTimezonePresets.any((p) => p.tz == tz) ? tz : '';
+    _tzCustom.text = _presetTz == '' ? tz! : '';
   }
 
   // ---------------------------------------------------------- wifi actions
@@ -322,11 +310,9 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
   // -------------------------------------------------------- display fields
 
   String? get _timezone {
-    if (_presetTz == null || _presetTz!.isEmpty) {
-      final custom = _tzCustom.text.trim();
-      return custom.isEmpty ? null : custom;
-    }
-    return _presetTz;
+    if (_presetTz != '') return _presetTz;
+    final custom = _tzCustom.text.trim();
+    return custom.isEmpty ? null : custom;
   }
 
   /// The rename to push, or null when the owner left the field at the
@@ -362,12 +348,17 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       setState(() => _note = problem);
       return;
     }
+    final payload = cfg.toJson();
+    if (payload.isEmpty) {
+      Navigator.of(context).pop('No configuration changes');
+      return;
+    }
     setState(() {
       _busy = true;
       _note = null;
     });
     try {
-      final status = await widget.configPush(cfg.toJson());
+      final status = await widget.configPush(payload);
       if (!mounted) return;
       Navigator.of(context).pop(status);
       final pushed = cfg.name;
@@ -391,7 +382,7 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
         leading: IconButton(
           icon: const Icon(Icons.close),
           tooltip: 'Cancel setup',
-          onPressed: _busy ? null : _back,
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
         ),
       ),
       body: SafeArea(
@@ -555,9 +546,10 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Weather is fetched for a point on the map, so the mirror needs to '
-          "know roughly where it hangs. Use a ZIP/postal code, this device's "
-          'GPS, or a tap on the map.',
+          'Choose a location for weather and air quality. Finish setup sends '
+          'the coordinates and place name to your mirror over Bluetooth. The '
+          'mirror sends the coordinates to Open-Meteo for updates. Skip '
+          'discards this choice and leaves the saved location unchanged.',
         ),
         const SizedBox(height: 12),
         // initial is the wizard's own record, so stepping Back and forward
@@ -569,12 +561,9 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
           timezoneLookup: widget.timezoneLookup,
           deviceLocation: widget.deviceLocation,
           pickOnMap: widget.pickOnMap,
-          onChanged: (c) => setState(() {
-            _choice = c;
-            // Runs again when a zone arrives late, which is what carries a
-            // GPS or pin timezone onto the display step.
-            _deriveFromLocation();
-          }),
+          onChanged: (c) {
+            if (_step == SetupStep.location) setState(() => _choice = c);
+          },
         ),
         _noteLine(),
       ],
@@ -588,20 +577,29 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'How the mirror shows the time and the weather. All of it stays '
-          'changeable later.',
+          'Choose how the mirror shows time and temperature. Unselected '
+          'settings keep their values on the mirror.',
         ),
+        if (_choice case final choice?)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('Finish setup sends ${choice.coordinates} to your '
+                'mirror over Bluetooth. The mirror uses this point with '
+                'Open-Meteo for weather and air quality.'),
+          ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String?>(
-          // FormField keeps the value it was created with, so a zone derived
-          // after this step was built only appears if the field is rebuilt
-          // with it (a GPS fix whose lookup landed last).
           key: ValueKey<String?>(_presetTz),
           initialValue: _presetTz,
           decoration: const InputDecoration(labelText: 'Timezone'),
+          hint: const Text('Keep mirror timezone'),
           items: <DropdownMenuItem<String?>>[
             // Just the friendly name at phone width; the full POSIX string
             // (what actually gets pushed) shows in the custom field.
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('Keep mirror timezone'),
+            ),
             for (final p in kTimezonePresets)
               DropdownMenuItem<String?>(
                 value: p.tz,
@@ -617,16 +615,7 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
             _presetTz = value;
           }),
         ),
-        if (_tzUnmapped && _timezone == null)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text(
-              'Could not set the timezone from this location; '
-              'choose one here.',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-          ),
-        if (_presetTz == null || _presetTz!.isEmpty)
+        if (_presetTz == '')
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: TextField(
@@ -646,8 +635,9 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
             ButtonSegment<bool>(value: true, label: Text('12-hour clock')),
             ButtonSegment<bool>(value: false, label: Text('24-hour clock')),
           ],
-          selected: <bool>{_clock12h},
-          onSelectionChanged: (s) => setState(() => _clock12h = s.first),
+          emptySelectionAllowed: true,
+          selected: {if (_clock12h case final value?) value},
+          onSelectionChanged: (s) => setState(() => _clock12h = s.firstOrNull),
         ),
         const SizedBox(height: 8),
         SegmentedButton<bool>(
@@ -657,8 +647,12 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
             ButtonSegment<bool>(value: true, label: Text('Fahrenheit')),
             ButtonSegment<bool>(value: false, label: Text('Celsius')),
           ],
-          selected: <bool>{_tempF},
-          onSelectionChanged: (s) => setState(() => _tempF = s.first),
+          emptySelectionAllowed: true,
+          selected: {if (_tempF case final value?) value},
+          onSelectionChanged: (s) => setState(() {
+            _tempTouched = true;
+            _tempF = s.firstOrNull;
+          }),
         ),
         const Padding(
           padding: EdgeInsets.only(top: 12),
@@ -681,13 +675,13 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
     final String primaryLabel = switch (step) {
       SetupStep.name => 'Continue',
       SetupStep.wifi => 'Connect',
-      SetupStep.location => 'Continue',
+      SetupStep.location => 'Use location',
       SetupStep.display => 'Finish setup',
     };
     final bool primaryEnabled = switch (step) {
       SetupStep.name => !_busy,
       SetupStep.wifi => !_busy && _wifiDraft != null,
-      SetupStep.location => _busy ? false : _choice != null,
+      SetupStep.location => !_busy && _choice != null,
       SetupStep.display => !_busy,
     };
     final VoidCallback? onPrimary = primaryEnabled
@@ -758,9 +752,8 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
     setState(() {
       _note = null;
       _stepIndex = _steps.indexOf(SetupStep.display);
-      // With nothing chosen, the device keeps its factory coordinates. A
-      // location chosen before tapping Skip is still pushed: skipping leaves
-      // the step, it does not undo the choice.
+      _choice = null;
+      _deriveFromLocation();
     });
   }
 }

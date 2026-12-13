@@ -3,7 +3,7 @@
 // The regressions here compare two runs of the screen with each other instead
 // of against a frame recorded by hand. Two runs that take the same pumps
 // simulate the same ticks, so the difference between their final panels is the
-// input under test: a rotation that arrived between two ticks, a pointer that
+// input under test: a key held across two ticks, a pointer that
 // was cancelled, a release that took the second source with it. The bytes are
 // taken where the screen hands a frame to its decoder - the RGBA8888 buffer the
 // native game rendered - so nothing here asserts private screen state.
@@ -23,9 +23,8 @@
 //   LD_LIBRARY_PATH=build/linux/x64/debug/bundle/lib \
 //       flutter test test/game_screen_test.dart
 //
-// Rebuild whenever gamekit's C sources change: a stale bundle keeps the old
-// game rules, and a held Rotate then spins the piece every tick instead of
-// once, which these tests catch the hard way.
+// Rebuild whenever gamekit's C sources change so the preview and its controls
+// use the current game rules.
 //
 // Choosing, playing, and leaving a round is one flow: the setup view names the
 // selected game, says what it asks for and where it will be shown, and starts
@@ -51,11 +50,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirror_core_ffi/mirror_core_ffi.dart';
 import 'package:mirror_designer/src/controller.dart';
 import 'package:mirror_designer/src/engine/engine.dart';
-import 'package:mirror_designer/src/services/jumpman_progress.dart';
 import 'package:mirror_designer/src/services/mirror_connection.dart';
 import 'package:mirror_designer/src/services/tilt_sensor.dart';
 import 'package:mirror_designer/src/ui/game_screen.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// A blank 64x32 layout. The Games screen only borrows the veneer and LED
 /// settings from the designer, so its contents do not matter.
@@ -98,24 +95,7 @@ Set<String> _axisWires(String id) => <String>{
         if (control.isAxis) control.label,
     };
 
-/// The human name a pad shows for a wire label. The wire label itself is never
-/// rewritten: it is what the firmware, the pad ValueKeys, and the input codes
-/// speak.
-String _alias(String id, String wire) {
-  if (id == 'tetris') {
-    if (wire == 'Up') return 'Rotate';
-    if (wire == 'Down') return 'Soft drop';
-  }
-  return wire;
-}
-
-/// One pointer held from [down] until the end of the run.
-class _Touch {
-  const _Touch(this.wire, this.down);
-
-  final String wire;
-  final int down;
-}
+const _catalogue = ['rally', 'snake', 'probe', 'racer', 'cave', 'maze', 'gallery'];
 
 /// The semantics node carrying exactly [label], for the button checks below.
 /// Exact equality: a pad's label is an accessible name, not a substring match
@@ -559,63 +539,23 @@ Future<void> _scene(
   }
 }
 
-/// Play an Invaders round with [touches] held at their scripted frames, and
-/// return the panel it ends on.
-Future<Uint8List> _invaders(
-  WidgetTester tester,
-  List<_Touch> touches, {
-  int frames = 12,
-}) async {
+/// The same Gallery tick with different controls held. The crosshair moves
+/// under the pads and flashes when a shot lands, making both inputs visible.
+Future<Uint8List> _heldGallery(WidgetTester tester, List<String> wires) async {
   late Uint8List panel;
   await _scene(tester, (scene) async {
-    await scene.pick('invaders');
+    await scene.pick('gallery');
     await scene.start();
-    final live = <_Touch, TestGesture>{};
-    for (var frame = 0; frame < frames; frame++) {
-      for (final touch in touches) {
-        if (touch.down == frame) {
-          live[touch] = await tester.startGesture(scene.padCenter(touch.wire));
-        }
-      }
-      await scene.frame();
+    await scene.advance(3);
+    final fingers = <TestGesture>[];
+    for (final wire in wires) {
+      fingers.add(await tester.startGesture(scene.padCenter(wire)));
     }
+    await scene.frame();
     panel = scene.pixels();
-    for (final gesture in live.values) {
-      await gesture.up();
+    for (final finger in fingers) {
+      await finger.up();
     }
-  });
-  return panel;
-}
-
-/// Play the second local Tetris round - seed 2, the T piece; seed 1 deals the
-/// rotation-invariant O - and press Rotate [presses] times between two ticks.
-/// The first round is restarted out of the way, which deals the second.
-/// [held] presses once and keeps the key down, which is what a thumb and a
-/// repeating keyboard both do.
-Future<Uint8List> _tetris(
-  WidgetTester tester, {
-  required int presses,
-  bool held = false,
-}) async {
-  late Uint8List panel;
-  await _scene(tester, (scene) async {
-    await scene.pick('tetris');
-    await scene.start();
-    await scene.restart();
-    await scene.advance(4);
-    if (held) {
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
-      for (var i = 0; i < 3; i++) {
-        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
-      }
-    } else {
-      for (var i = 0; i < presses; i++) {
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
-      }
-    }
-    await scene.advance(6);
-    panel = scene.pixels();
   });
   return panel;
 }
@@ -663,22 +603,6 @@ _Sampler _mockSensors(WidgetTester tester) =>
       await tester.pump(const Duration(milliseconds: 20));
     };
 
-/// Every pure white pixel of a panel frame, as (x, y). On Invaders that is the
-/// cannon's own bullets: the cannon is cyan, the wall is green and red, and the
-/// aliens' bullets are red.
-List<Offset> _whitePixels(Uint8List rgba) {
-  final out = <Offset>[];
-  for (var y = 0; y < 32; y++) {
-    for (var x = 0; x < 64; x++) {
-      final int i = (y * 64 + x) * 4;
-      if (rgba[i] == 255 && rgba[i + 1] == 255 && rgba[i + 2] == 255) {
-        out.add(Offset(x.toDouble(), y.toDouble()));
-      }
-    }
-  }
-  return out;
-}
-
 /// The rect of the panel the round renders into, wherever it sits on screen.
 Rect _panelRect(WidgetTester tester) =>
     tester.getRect(find.byWidgetPredicate((Widget w) =>
@@ -720,109 +644,6 @@ Future<void> _motionRound(
   }, surface: surface, textScale: textScale, inset: inset);
 }
 
-/// The whole motion play area of the round on screen, and a point near its top
-/// left: the margin above the caption, which is inside the surface and nowhere
-/// near the Shoot pad.
-Rect _surfaceRect(WidgetTester tester) =>
-    tester.getRect(find.byKey(const ValueKey<String>('motion-shoot-surface')));
-
-Offset _blankSpot(WidgetTester tester) =>
-    _surfaceRect(tester).topLeft + const Offset(6, 6);
-
-// ------------------------------------------------------ the Jumpman campaign
-
-/// The session the round on screen is running. Every frame the screen submits
-/// to the decode seam carries the engine that rendered it, so this is the real
-/// simulation, read through its own public course and ceiling rather than
-/// through anything the screen tells the test about itself.
-GameEngine _engineOf(_Scene scene) => scene.decodes.requests.last.engine;
-
-/// Whether the picker offers [course] to start: a course the player has not
-/// earned is drawn disabled, which is exactly what "locked" means here.
-bool _courseOffered(WidgetTester tester, int course) =>
-    tester
-        .widget<ChoiceChip>(find.byKey(ValueKey<String>('course-$course')))
-        .onSelected !=
-    null;
-
-/// The campaign course the picker has marked as the one a Start would open.
-int _courseChosen(WidgetTester tester) {
-  for (var course = 1; course <= kJumpmanCourseCount; course++) {
-    final chip = tester
-        .widget<ChoiceChip>(find.byKey(ValueKey<String>('course-$course')));
-    if (chip.selected) return course;
-  }
-  return 0;
-}
-
-/// What the app has stored as the highest unlocked course, read back through
-/// the same store the app writes to.
-Future<int?> _storedUnlocked() async {
-  final prefs = await SharedPreferences.getInstance();
-  return prefs.getInt(kJumpmanUnlockedPrefsKey);
-}
-
-/// The campaign's header line: the course the round on screen is on.
-String _courseLine(WidgetTester tester) => tester
-    .widget<Text>(find.byKey(const ValueKey<String>('course-active')))
-    .data!;
-
-/// Select a course while the campaign setup is up.
-Future<void> _chooseCourse(_Scene scene, int course) async {
-  final chip = find.byKey(ValueKey<String>('course-$course'));
-  await scene.tester.ensureVisible(chip);
-  await scene.tester.pumpAndSettle();
-  await scene.tester.tap(chip);
-  await scene.tester.pumpAndSettle();
-}
-
-/// One frame of a campaign run at the screen's own cadence: 25 ms of clock,
-/// then the real decode given its own time to land.
-///
-/// Deliberately not [_Scene.frame]: that helper pumps a second, zero-length
-/// frame afterwards, which steps the round another millisecond, and a course's
-/// jumps are timed to the frame they are pressed in. The decoded image is still
-/// drawn - the next pump of this run picks it up.
-Future<void> _campaignFrame(WidgetTester tester) async {
-  await tester.pump(const Duration(milliseconds: 25));
-  await tester.runAsync(() => Future<void>.delayed(_decodeSettle));
-}
-
-/// Play the campaign's second course with the run-right-and-hop script the
-/// published course is winnable with, one screen frame at a time, until the
-/// run's ceiling rises or [frames] run out. Returns the frame the ceiling rose
-/// on, or [frames] if it never did.
-///
-/// The input goes in through the same keys a player has: Right held from the
-/// first frame of the round, and Space tapped for three frames of every
-/// eighteen - a beat the published course is winnable on, and one that wins from
-/// several frames either side of it.
-Future<int> _hopToTheFlag(_Scene scene, {int frames = 600}) async {
-  final tester = scene.tester;
-  final engine = _engineOf(scene);
-  // Right is already held by the caller and stays held for the whole run: only
-  // the jump beat changes below. This helper releases it at the end.
-  var jumpHeld = false;
-  var frame = 0;
-  for (; frame < frames; frame++) {
-    final phase = frame % 18;
-    final wantJump = phase >= 3 && phase <= 5;
-    if (wantJump != jumpHeld) {
-      jumpHeld = wantJump;
-      if (wantJump) {
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      } else {
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-      }
-    }
-    await _campaignFrame(tester);
-    if (engine.unlockedCourse > 2) break;
-  }
-  await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
-  if (jumpHeld) await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-  return frame;
-}
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -834,10 +655,6 @@ void main() {
   setUp(() {
     TiltSensor.debugPlatformSupported = true;
     mockSensorChannels();
-    // A fresh install: the campaign has nothing stored, so it opens at course
-    // 1. A test that wants a played campaign writes the value it wants before
-    // it opens a scene.
-    SharedPreferences.setMockInitialValues(<String, Object>{});
   });
   tearDown(() {
     TiltSensor.debugPlatformSupported = null;
@@ -902,9 +719,9 @@ void main() {
       (tester) async {
     late Uint8List held;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
 
-      // Invaders declares a Shoot control, and nothing is running: Space is
+      // Gallery declares a Shoot control, and nothing is running: Space is
       // the start here, not a fire into a round that does not exist.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
       for (var i = 0; i < 3; i++) {
@@ -921,7 +738,7 @@ void main() {
 
     late Uint8List tapped;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
       await scene.advance(10);
       tapped = scene.pixels();
@@ -937,19 +754,19 @@ void main() {
       (tester) async {
     late Uint8List quiet;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
-      await scene.advance(6);
+      await scene.advance(7);
       quiet = scene.pixels();
     });
 
     late Uint8List fired;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       await scene.advance(6);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      await scene.advance(4);
+      await scene.frame();
       fired = scene.pixels();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
     });
@@ -957,32 +774,7 @@ void main() {
     expect(fired, isNot(orderedEquals(quiet)));
   });
 
-  testWidgets(
-      'Space jumps while a round with a Jump control is playing, and does '
-      'nothing in a round with neither', (tester) async {
-    late Uint8List quiet;
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      await scene.start();
-      await scene.advance(2);
-      quiet = scene.pixels();
-    });
-
-    late Uint8List jumped;
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      await scene.start();
-      await scene.advance(2);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      await scene.advance(2);
-      jumped = scene.pixels();
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-    });
-
-    // Jumpman declares Jump rather than Shoot, so Space is the jump: the
-    // player leaves the ground and the drawn frame changes.
-    expect(jumped, isNot(orderedEquals(quiet)));
-
+  testWidgets('Space does not alter a round without Shoot', (tester) async {
     late Uint8List snakeSpace;
     await _scene(tester, (scene) async {
       await scene.pick('snake');
@@ -994,10 +786,7 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
     });
 
-    // Snake declares neither action, so Space is not an input to it. The two
-    // frames differ in general (the snake keeps moving), so the check is that
-    // Space did not add a jump to what the round was already doing: the same
-    // script without the key matches.
+    // The same number of ticks without the key must leave the same board.
     late Uint8List snakePlain;
     await _scene(tester, (scene) async {
       await scene.pick('snake');
@@ -1008,36 +797,11 @@ void main() {
     expect(snakeSpace, orderedEquals(snakePlain));
   });
 
-  testWidgets(
-      'a Rotate press and release between ticks is exactly one rotation',
-      (tester) async {
-    final none = await _tetris(tester, presses: 0);
-    final one = await _tetris(tester, presses: 1);
-    final two = await _tetris(tester, presses: 2);
-    final heldOne = await _tetris(tester, presses: 1, held: true);
-
-    // The press must reach the engine on its own edge: no tick separates the
-    // down from the up, so a screen that sampled held state once per frame
-    // would send nothing.
-    expect(one, isNot(orderedEquals(none)));
-    expect(two, isNot(orderedEquals(none)));
-
-    // The release re-arms the next press, and only the press rotates - the
-    // full held state sent every tick, and the key repeat, do not spin the
-    // piece again.
-    expect(two, isNot(orderedEquals(one)));
-    expect(heldOne, orderedEquals(one));
-  });
-
   testWidgets('movement and Shoot are held at once by two pointers',
       (tester) async {
-    final leftOnly = await _invaders(tester, const <_Touch>[_Touch('Left', 0)]);
-    final shootOnly =
-        await _invaders(tester, const <_Touch>[_Touch('Shoot', 0)]);
-    final both = await _invaders(
-      tester,
-      const <_Touch>[_Touch('Left', 0), _Touch('Shoot', 0)],
-    );
+    final leftOnly = await _heldGallery(tester, ['Left']);
+    final shootOnly = await _heldGallery(tester, ['Shoot']);
+    final both = await _heldGallery(tester, ['Left', 'Shoot']);
 
     // Neither pointer may cancel the other: a single-source pad would leave
     // one of these frames equal to the run that never held the second control.
@@ -1049,7 +813,7 @@ void main() {
       (tester) async {
     late Uint8List silent;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       await scene.advance(10);
       silent = scene.pixels();
@@ -1057,7 +821,7 @@ void main() {
 
     late Uint8List keyOnly;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
       await scene.advance(10);
@@ -1069,7 +833,7 @@ void main() {
     // The pointer arrives and leaves while the key stays down.
     late Uint8List keyKept;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
       final TestGesture pointer =
@@ -1084,7 +848,7 @@ void main() {
 
     late Uint8List pointerOnly;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       final TestGesture pointer =
           await tester.startGesture(scene.padCenter('Left'));
@@ -1097,7 +861,7 @@ void main() {
     // ...and the other way round: the key leaves, the pointer stays.
     late Uint8List pointerKept;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       final TestGesture pointer =
           await tester.startGesture(scene.padCenter('Left'));
@@ -1116,7 +880,7 @@ void main() {
     late Uint8List steering;
     late Uint8List released;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       final TestGesture pointer =
           await tester.startGesture(scene.padCenter('Left'));
@@ -1131,7 +895,7 @@ void main() {
     // letting it go leaves the round where it stands.
     late Uint8List quiet;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       await scene.advance(5);
       quiet = scene.pixels();
@@ -1140,7 +904,7 @@ void main() {
 
     late Uint8List cancelled;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       final TestGesture pointer =
           await tester.startGesture(scene.padCenter('Left'));
@@ -1158,7 +922,7 @@ void main() {
     late Uint8List steering;
     late Uint8List released;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       final TestGesture pointer =
           await tester.startGesture(scene.padCenter('Left'));
@@ -1171,7 +935,7 @@ void main() {
 
     late Uint8List quiet;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       await scene.advance(5);
       quiet = scene.pixels();
@@ -1180,7 +944,7 @@ void main() {
 
     late Uint8List slid;
     await _scene(tester, (scene) async {
-      await scene.pick('invaders');
+      await scene.pick('gallery');
       await scene.start();
       final TestGesture pointer =
           await tester.startGesture(scene.padCenter('Left'));
@@ -1294,7 +1058,7 @@ void main() {
     late Uint8List asked;
     late Uint8List cancelled;
     await _scene(tester, (scene) async {
-      await scene.pick('tetris');
+      await scene.pick('snake');
       await scene.start();
       await scene.advance(6);
 
@@ -1319,12 +1083,12 @@ void main() {
   });
 
   testWidgets(
-      'a confirmed Restart deals a fresh round instead of the paused one',
+      'a confirmed Restart opens a fresh round instead of the paused one',
       (tester) async {
     // What the first round is dealt, before anything has stepped it.
     late Uint8List firstDeal;
     await _scene(tester, (scene) async {
-      await scene.pick('tetris');
+      await scene.pick('snake');
       await scene.start();
       await scene.frameZero();
       firstDeal = scene.pixels();
@@ -1333,7 +1097,7 @@ void main() {
     late Uint8List asked;
     late Uint8List secondDeal;
     await _scene(tester, (scene) async {
-      await scene.pick('tetris');
+      await scene.pick('snake');
       await scene.start();
       await scene.advance(6);
       await scene.togglePause();
@@ -1356,10 +1120,7 @@ void main() {
       secondDeal = scene.pixels();
     });
 
-    // The confirmed answer deals the round again from the top - not the board
-    // that was on screen - and it is a new session rather than the same one
-    // replayed: at the same age, the second seed's piece is not the first
-    // seed's. (The rotation regressions above rest on that same seed order.)
+    // A fresh Snake seed puts the food in a new place, even at the same age.
     expect(secondDeal, isNot(orderedEquals(asked)));
     expect(secondDeal, isNot(orderedEquals(firstDeal)));
   });
@@ -1465,7 +1226,7 @@ void main() {
       'motion boards and controls fit a landscape phone without scrolling',
       (tester) async {
     const surface = Size(684, 384);
-    for (final id in <String>['rally', 'invaders', 'probe']) {
+    for (final id in <String>['rally', 'gallery', 'probe']) {
       await _motionRound(tester, id, (scene, sample) async {
         expect(scene.paused, isFalse,
             reason: '$id must have enough room to keep playing');
@@ -1482,7 +1243,7 @@ void main() {
               lessThanOrEqualTo(bounds.bottom),
               reason: '$id $wire remains visible');
         }
-        if (id == 'invaders') {
+        if (id == 'gallery') {
           expect(scene.pad('Shoot').hitTestable(), findsOneWidget,
               reason: 'Shoot stays reachable beside the board');
         }
@@ -1595,21 +1356,7 @@ void main() {
         await _scene(
           tester,
           (scene) async {
-            for (final String id in const <String>[
-              'rally',
-              'snake',
-              'tetris',
-              'breakout',
-              'invaders',
-              // The tilt visualiser is picked like any other game: it is how a
-              // player sees what motion control is doing.
-              'probe',
-              'racer',
-              'cave',
-              'maze',
-              'gallery',
-              'jumpman',
-            ]) {
+            for (final id in _catalogue) {
               await scene.pick(id);
               final Finder startButton =
                   find.byKey(const ValueKey<String>('start-game'));
@@ -1657,7 +1404,7 @@ void main() {
                 expect(_onScreen(rect, surface), isTrue,
                     reason: '$id $wire on screen');
                 final SemanticsData data =
-                    _semantics(_alias(id, wire)).getSemanticsData();
+                    _semantics(wire).getSemanticsData();
                 expect(data.flagsCollection.isButton, isTrue,
                     reason: '$id $wire is a button');
                 expect(data.hasAction(SemanticsAction.tap), isTrue,
@@ -1733,19 +1480,12 @@ void main() {
           expect(start, findsOneWidget);
           expect(_onScreen(tester.getRect(start), surface), isTrue,
               reason: 'Start Game is on screen without scrolling');
-          for (final String id in const <String>[
-            'rally',
-            'snake',
-            'tetris',
-            'breakout',
-            'invaders',
-            'probe',
-            'racer',
-            'cave',
-            'maze',
-            'gallery',
-            'jumpman',
-          ]) {
+          final tiles = tester.widgetList<InkWell>(find.descendant(
+            of: find.byKey(const ValueKey('game-picker')), matching: find.byType(InkWell),
+          ));
+          expect(tiles.map((tile) => tile.key),
+              _catalogue.map((id) => ValueKey('game-tile-$id')));
+          for (final id in _catalogue) {
             final Finder tile = find.byKey(ValueKey<String>('game-tile-$id'));
             expect(tile, findsOneWidget, reason: '$id tile');
             await scene.pick(id);
@@ -1759,7 +1499,7 @@ void main() {
 
           // Picking one selects it, states what it asks for once, and leaves
           // the start action where it was.
-          await scene.pick('tetris');
+          await scene.pick('maze');
           expect(
               find.byKey(const ValueKey<String>('game-name')), findsOneWidget);
           expect(find.byKey(const ValueKey<String>('game-controls')),
@@ -1783,7 +1523,7 @@ void main() {
     await _scene(
       tester,
       (scene) async {
-        await scene.pick('tetris');
+        await scene.pick('snake');
         await scene.start();
         await scene.advance(6);
         final Uint8List playing = scene.displayed();
@@ -2070,328 +1810,6 @@ void main() {
     expect(decodes.leaked, 0);
   });
 
-  testWidgets('motion Invaders fires from the whole play area, per press',
-      (tester) async {
-    await _motionRound(tester, 'invaders', (scene, sample) async {
-      final Rect body = _surfaceRect(tester);
-      final Rect panel = _panelRect(tester);
-      final Offset readout =
-          tester.getCenter(find.byKey(const ValueKey<String>('axis-TiltX')));
-      expect(body.contains(scene.padCenter('Shoot')), isTrue,
-          reason: 'the Shoot pad is part of the surface, not outside it');
-      expect(body.contains(panel.center), isTrue);
-      expect(body.contains(readout), isTrue);
-      expect(body.top,
-          greaterThan(tester.getRect(find.byTooltip('Pause')).bottom - 1e-6),
-          reason: 'the app bar is outside the play area');
-
-      // Two taps a tick apart, on two different parts of the play area: an
-      // empty corner and the panel itself. The second must not wait for the
-      // first to leave the panel. The cannon starts centred at x=30, so both
-      // bullets are at x=31, four pixels apart after the tick between them.
-      expect(
-          find.text('Tap anywhere in the play area to shoot.'), findsOneWidget,
-          reason: 'the surface says what it does');
-      await tester.tapAt(_blankSpot(tester));
-      await scene.frame();
-      await tester.tapAt(panel.center);
-      await scene.frame();
-      expect(
-          _whitePixels(scene.pixels()),
-          unorderedEquals(<Offset>[
-            const Offset(31, 24),
-            const Offset(31, 26),
-          ]));
-
-      // And the readout is a third part of the same surface: a tap there is a
-      // press too, so the three sit one tick apart.
-      await tester.tapAt(readout);
-      await scene.frame();
-      expect(
-          _whitePixels(scene.pixels()),
-          unorderedEquals(<Offset>[
-            const Offset(31, 22),
-            const Offset(31, 24),
-            const Offset(31, 26),
-          ]));
-    });
-  });
-
-  testWidgets(
-      'motion Invaders: a second pointer on Shoot fires, in either order',
-      (tester) async {
-    // The surface holds Shoot down; the pad is pressed by a second finger a
-    // tick later. The wire only carries levels, so that second press has to
-    // arrive as an edge of its own or it would look like the same hold.
-    await _motionRound(tester, 'invaders', (scene, sample) async {
-      final TestGesture first = await tester.startGesture(_blankSpot(tester));
-      await scene.frame();
-      await tester.tap(scene.pad('Shoot'));
-      await scene.frame();
-      expect(
-          _whitePixels(scene.pixels()),
-          unorderedEquals(<Offset>[
-            const Offset(31, 24),
-            const Offset(31, 26),
-          ]));
-      await first.up();
-    });
-
-    // The same in the other order: the pad is held and the surface pressed.
-    await _motionRound(tester, 'invaders', (scene, sample) async {
-      final TestGesture first =
-          await tester.startGesture(scene.padCenter('Shoot'));
-      await scene.frame();
-      await tester.tapAt(_blankSpot(tester));
-      await scene.frame();
-      expect(
-          _whitePixels(scene.pixels()),
-          unorderedEquals(<Offset>[
-            const Offset(31, 24),
-            const Offset(31, 26),
-          ]));
-      await first.up();
-    });
-  });
-
-  testWidgets(
-      'motion Invaders: a pad tap and a play-area tap are the same shot',
-      (tester) async {
-    // Two runs of the same round with the same timing, one fired from the
-    // Shoot pad and one from the background. They must agree frame for frame:
-    // a press that the surface and the pad both counted would draw as one
-    // pixel at first and only tell them apart once the bullet met the wall,
-    // so the runs are followed that far.
-    Future<List<Uint8List>> run(String how) async {
-      final frames = <Uint8List>[];
-      await _motionRound(tester, 'invaders', (scene, sample) async {
-        // Twelve ticks in, the wall has taken its first step, so its third
-        // column is over the centred cannon and the shot has something to hit.
-        await scene.advance(12);
-        if (how == 'pad') {
-          await tester.tap(scene.pad('Shoot'));
-        } else if (how == 'surface') {
-          await tester.tapAt(_blankSpot(tester));
-        }
-        for (var i = 0; i < 10; i++) {
-          await scene.frame();
-          frames.add(Uint8List.fromList(scene.pixels()));
-        }
-      });
-      return frames;
-    }
-
-    final none = await run('none');
-    final pad = await run('pad');
-    final surface = await run('surface');
-    for (var i = 0; i < pad.length; i++) {
-      expect(surface[i], orderedEquals(pad[i]),
-          reason: 'the two surfaces diverge ${i + 1} ticks after the tap');
-    }
-    // The comparison is only worth something if the shot really did meet the
-    // wall: with no tap at all the same ticks leave a different board.
-    expect(pad.last, isNot(orderedEquals(none.last)),
-        reason: 'the bullet never reached the wall');
-    expect(none.expand(_whitePixels), isEmpty,
-        reason: 'nothing fired in the run that pressed nothing');
-  });
-
-  testWidgets(
-      'motion Invaders: a release or a cancel is not a press, and the next finger fires',
-      (tester) async {
-    await _motionRound(tester, 'invaders', (scene, sample) async {
-      final TestGesture first = await tester.startGesture(_blankSpot(tester));
-      await scene.frame();
-      final TestGesture second = await tester
-          .startGesture(_surfaceRect(tester).topLeft + const Offset(6, 40));
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 2,
-          reason: 'two fingers, two presses');
-
-      // One finger gone with the other still down: the level does not change,
-      // so nothing new fires.
-      await first.up();
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 2);
-
-      // A cancelled finger is gone the same way.
-      await second.cancel();
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 2);
-
-      // And a fresh finger is a fresh press.
-      await tester.tapAt(_blankSpot(tester));
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 3);
-    });
-  });
-
-  testWidgets(
-      'motion Invaders: a held key and the held-state stream add no bullets',
-      (tester) async {
-    await _motionRound(tester, 'invaders', (scene, sample) async {
-      // The round is fed its whole held state every tick and the keyboard
-      // repeats a held key: a held Space is one press, not one per packet.
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      for (var i = 0; i < 4; i++) {
-        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
-      }
-      await scene.frame();
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 1,
-          reason: 'a held key is one shot, however many packets arrive');
-
-      // The release re-arms the next press.
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 2);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-    });
-  });
-
-  testWidgets(
-      'manual Invaders keeps its pad and its key, and the board is inert',
-      (tester) async {
-    await _scene(tester, (scene) async {
-      await scene.pick('invaders');
-      await scene.start();
-      await scene.advance(2);
-      expect(find.byKey(const ValueKey<String>('motion-shoot-surface')),
-          findsNothing,
-          reason: 'there is no play-area surface outside motion mode');
-
-      // A tap on the board is a tap on the display, which takes no input.
-      await tester.tapAt(_panelRect(tester).center);
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()), isEmpty,
-          reason: 'the manual board is display-only');
-
-      // The pad still fires, and so does Space.
-      await tester.tap(scene.pad('Shoot'));
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 1);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 2);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
-
-      // ...and so does a second tap on the pad, which the old one-shot rule
-      // would have refused while the first bullet was still in the air.
-      await tester.tap(scene.pad('Shoot'));
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 3);
-    });
-  });
-
-  testWidgets('motion rounds without a Shoot control get no firing surface',
-      (tester) async {
-    for (final id in const <String>['probe', 'tetris']) {
-      await _motionRound(tester, id, (scene, sample) async {
-        expect(find.byKey(const ValueKey<String>('motion-shoot-surface')),
-            findsNothing,
-            reason:
-                '$id declares no Shoot, so the whole body is not a control');
-        expect(find.byKey(const ValueKey<String>('motion-shoot-hint')),
-            findsNothing);
-      });
-    }
-  });
-
-  testWidgets(
-      'motion Invaders fires nothing while paused, and only a fresh press after',
-      (tester) async {
-    await _motionRound(tester, 'invaders', (scene, sample) async {
-      final TestGesture thumb = await tester.startGesture(_blankSpot(tester));
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 1, reason: 'the press fired');
-
-      // The app bar is outside the surface, and Help is outside the round
-      // until it comes back.
-      await tester.tap(find.byTooltip('Pause'));
-      await tester.pump();
-      await tester.tapAt(_blankSpot(tester));
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 1,
-          reason: 'a paused round takes no input');
-
-      // Resume with the thumb still down: it fired for the press that was
-      // released by the pause, so it must not fire again on the way back.
-      await tester.tap(find.byKey(const ValueKey<String>('round-resume')));
-      await tester.pump();
-      await tester.pump();
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 1,
-          reason: 'a finger held across a pause does not fire again');
-      await thumb.up();
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 1);
-
-      // A fresh press does.
-      await tester.tapAt(_blankSpot(tester));
-      await scene.frame();
-      expect(_whitePixels(scene.pixels()).length, 2);
-    });
-  });
-
-  testWidgets('motion Invaders on the calibration view takes no shot',
-      (tester) async {
-    final sample = _mockSensors(tester);
-    await _scene(tester, (scene) async {
-      await scene.pick('invaders');
-      await tester
-          .ensureVisible(find.byKey(const ValueKey<String>('mode-motion')));
-      await tester.tap(find.byKey(const ValueKey<String>('mode-motion')));
-      await tester.pump();
-      await scene.start();
-      expect(find.text('Hold the phone still'), findsNothing);
-      await sample(0, 0, 9.8);
-      expect(find.text('Hold the phone still'), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('motion-shoot-surface')),
-          findsNothing,
-          reason: 'the calibration view is not the play area');
-
-      // Tapping the calibration view starts nothing and fires nothing.
-      await tester.tapAt(tester.getCenter(find.text('Hold the phone still')));
-      await tester.pump();
-      expect(sample, isNotNull);
-      expect(find.text('Hold the phone still'), findsOneWidget);
-      for (var i = 0; i < 20; i++) {
-        await sample(0, 0, 9.8);
-      }
-      await scene.advance(2);
-      expect(find.text('Hold the phone still'), findsNothing);
-      expect(_whitePixels(scene.pixels()), isEmpty,
-          reason: 'nothing fired while the round was not live');
-    });
-  });
-
-  testWidgets('motion Invaders fires nothing once the round is over',
-      (tester) async {
-    await _motionRound(tester, 'invaders', (scene, sample) async {
-      // Play it out: the wall's fire ends it, and the terminal phase keeps the
-      // same surface on screen with its controls shut. The arcade pumps alone,
-      // which is the round's own 25 ms cadence without waiting on a decode per
-      // tick; the two settled frames afterwards are what the panel shows.
-      var frames = 0;
-      while (!scene.terminal && frames < 2000) {
-        await tester.pump(const Duration(milliseconds: 25));
-        frames++;
-      }
-      expect(scene.terminal, isTrue,
-          reason: 'the round ended within $frames ticks');
-      await scene.frame();
-      await scene.frame();
-      final Uint8List last = Uint8List.fromList(scene.pixels());
-      await tester.tapAt(_blankSpot(tester));
-      await scene.frame();
-      await scene.frame();
-      expect(scene.pixels(), orderedEquals(last),
-          reason: 'a finished round takes no input');
-      expect(tester.takeException(), isNull);
-    });
-  });
-
   // ---------------------------------------------- the app's default view
 
   testWidgets('the default view steers a local round by tilt without a mode',
@@ -2464,161 +1882,5 @@ void main() {
       expect(
           find.byKey(const ValueKey<String>('menu-restart')), findsOneWidget);
     }, simplified: true);
-  });
-
-  // ------------------------------------------------- the Jumpman campaign
-
-  testWidgets('a fresh campaign offers course 1 and locks the rest',
-      (tester) async {
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      expect(_courseOffered(tester, 1), isTrue);
-      expect(_courseOffered(tester, 2), isFalse,
-          reason: 'course 2 has not been earned');
-      expect(_courseOffered(tester, 3), isFalse,
-          reason: 'course 3 has not been earned');
-      expect(_courseChosen(tester), 1);
-
-      await scene.start();
-      await scene.frame();
-      // The round the player is in opened the course the picker offered, and
-      // says so: the engine's own course is the one that was asked for.
-      expect(_engineOf(scene).course, 1);
-      expect(_courseLine(tester), 'Course 1 · Original');
-    });
-  });
-
-  testWidgets('an earned course is offered, and a locked one cannot be started',
-      (tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      kJumpmanUnlockedPrefsKey: 2,
-    });
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      expect(_courseOffered(tester, 1), isTrue,
-          reason: 'an earlier course can be replayed');
-      expect(_courseOffered(tester, 2), isTrue);
-      expect(_courseOffered(tester, 3), isFalse);
-
-      // Course 3 is listed, so the player can see what is still to come, and
-      // tapping it changes nothing: the round still starts at course 2.
-      await _chooseCourse(scene, 3);
-      expect(_courseChosen(tester), 2);
-
-      await _chooseCourse(scene, 2);
-      await scene.start();
-      await scene.frame();
-      expect(_engineOf(scene).course, 2);
-      expect(_courseLine(tester), 'Course 2 · Pipe Garden');
-    });
-    // Starting a round writes nothing: the ceiling is only ever raised by the
-    // course that earns it.
-    expect(await _storedUnlocked(), 2);
-  });
-
-  testWidgets('Restart replays the course on screen, not the picker\'s',
-      (tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      kJumpmanUnlockedPrefsKey: 2,
-    });
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      // Replay the first course while the campaign stands at the second.
-      await _chooseCourse(scene, 1);
-      await scene.start();
-      await scene.frame();
-      expect(_engineOf(scene).course, 1);
-
-      await scene.restart();
-      await scene.frame();
-      expect(_engineOf(scene).course, 1,
-          reason: 'start over is the same course again');
-      expect(_courseLine(tester), 'Course 1 · Original');
-    });
-    expect(await _storedUnlocked(), 2,
-        reason: 'replaying an earlier course takes nothing back');
-  });
-
-  testWidgets(
-      'beating a course unlocks the next one, saves it, and offers it '
-      'on the next visit', (tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      kJumpmanUnlockedPrefsKey: 2,
-    });
-    late int frames;
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      await _chooseCourse(scene, 2);
-      // Right is held as soon as the round is on screen, so the script below
-      // runs a running player from its first frame.
-      await scene.start();
-      expect(_engineOf(scene).course, 2,
-          reason: 'the round opened the course the picker offered');
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
-
-      frames = await _hopToTheFlag(scene);
-      // The flag was reached: the runtime raised its ceiling on the spot, and
-      // the run carried on into the course it opened.
-      expect(frames, lessThan(600), reason: 'the course was won');
-      expect(_engineOf(scene).unlockedCourse, 3);
-      expect(_engineOf(scene).course, 3,
-          reason: 'the campaign hands the run over to the next course');
-      await _pumpFor(tester);
-      expect(_courseLine(tester), 'Course 3 · Koopa Quarry');
-      expect(
-          tester
-              .widget<Text>(find.byKey(const ValueKey<String>('course-earned')))
-              .data,
-          'Course 3 Koopa Quarry unlocked');
-    });
-    // The unlock is in the store, which is what makes it outlive the app.
-    expect(await _storedUnlocked(), 3);
-
-    // Leaving and coming back: the picker offers what the win earned, with
-    // course 3 already chosen and the two earlier courses still replayable.
-    late int openedCourse;
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      expect(_courseOffered(tester, 3), isTrue);
-      expect(_courseChosen(tester), 3,
-          reason: 'the campaign carries on where it was left');
-      await scene.start();
-      await scene.frame();
-      openedCourse = _engineOf(scene).course;
-    });
-    expect(openedCourse, 3);
-  });
-
-  testWidgets(
-      'campaign progress that cannot be read is said, and is not '
-      'played over', (tester) async {
-    // A stored value the app cannot read as a course: the store answers, but
-    // not with a progress.
-    SharedPreferences.setMockInitialValues(<String, Object>{
-      kJumpmanUnlockedPrefsKey: <String, Object>{'not': 'a course'},
-    });
-    await _scene(tester, (scene) async {
-      await scene.pick('jumpman');
-      // Nothing is started off a guessed ceiling, and the reason is on screen
-      // with the way to ask the store again.
-      expect(
-          find.byKey(const ValueKey<String>('campaign-retry')), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('course-1')), findsNothing,
-          reason: 'no course is offered before the ceiling is known');
-      expect(
-          tester
-              .widget<FilledButton>(
-                  find.byKey(const ValueKey<String>('start-game')))
-              .onPressed,
-          isNull);
-      expect(find.textContaining('Could not read the campaign progress'),
-          findsWidgets);
-
-      // A tap on the disabled action starts nothing at all.
-      await tester.tap(find.byKey(const ValueKey<String>('start-game')));
-      await _pumpFor(tester);
-      expect(find.byKey(const ValueKey<String>('start-game')), findsOneWidget,
-          reason: 'the setup view is still what is on screen');
-    });
   });
 }

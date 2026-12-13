@@ -4,6 +4,7 @@
 #ifndef MIRROR_BLE_H
 #define MIRROR_BLE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -35,18 +36,21 @@ esp_err_t ble_init(void);
  *
  * With two links up, a command's reply belongs to the link that asked and a
  * state change belongs to everyone: the two wrappers below say which is
- * which. The read-back cache keeps the newest line either way, so a client
- * that reads the characteristic after missing a notification still sees the
- * most recent answer.
+ * which. Read-back and notification recipients are bound to the authenticated
+ * owner session; a disconnect discards that entire lease and its cache.
  */
 void ble_send_status_line(const char *line);
 
 /*
- * Send one status line to one link only (a no-op when that link is gone).
+ * Send one status line to the game runner's owner seat (not a controller handle).
  * Used for a reply an asker alone should see, so one phone's answer never
  * appears on the other phone's screen.
  */
 void ble_send_status_line_to(uint16_t conn, const char *line);
+
+/* Render task: drain game commands and pending link losses atomically with
+ * ownership changes before a new lease may reuse the previous owner's seat. */
+bool ble_game_service(void);
 
 #ifdef __cplusplus
 }

@@ -15,18 +15,15 @@ OPT     ?= -O2 -g
 STD     := -std=c99
 WARN    := -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes \
            -Wmissing-prototypes -Wpointer-arith -Wwrite-strings
-INC     := -Iinclude -I../core/include -I../core/host -I../core/ffi
-# ML_GAME_AUTHORING compiles the run-time level path into the host build: the
-# level a device plays is compiled in, and only a host build can be handed one
-# by the editor. The firmware's CMakeLists deliberately does not define it.
-CFLAGS  := $(STD) $(WARN) $(OPT) $(INC) -DML_GAME_AUTHORING
+INC     := -Iinclude -Ifw -I../core/include -I../core/host -I../core/ffi
+CFLAGS  := $(STD) $(WARN) $(OPT) $(INC)
 LDLIBS  :=
 
 BUILD    := build/host
 CORE_LIB := $(BUILD)/../core/host/libmirrorcore.a
 CORE_LIB := ../core/build/host/libmirrorcore.a
 
-GK_SRC  := $(sort $(wildcard src/*.c))
+GK_SRC  := $(sort $(wildcard src/*.c)) fw/game_registry.c
 EX_SRC  := $(sort $(wildcard examples/*/*.c))
 CLI_SRC := host/game_cli.c
 PNG_SRC := ../core/host/png_write.c
@@ -40,14 +37,10 @@ CLI     := $(BUILD)/game-cli
 
 # Host tests, compiled against the FFI layer like Dart binds to it. Run with:
 #   make -f Makefile.host check
-TEST_BIN := $(BUILD)/game_ffi_test $(BUILD)/held_input_test $(BUILD)/tetris_input_test \
-            $(BUILD)/breakout_progression_test $(BUILD)/motion_axis_test \
-            $(BUILD)/rally_wall_test $(BUILD)/breakout_bounce_test \
-            $(BUILD)/invaders_rounds_test $(BUILD)/snake_pace_test \
-            $(BUILD)/tetris_preview_test \
+TEST_BIN := $(BUILD)/game_ffi_test $(BUILD)/held_input_test $(BUILD)/motion_axis_test \
+            $(BUILD)/rally_wall_test $(BUILD)/snake_pace_test \
             $(BUILD)/racer_behavior_test $(BUILD)/cave_behavior_test \
             $(BUILD)/maze_behavior_test $(BUILD)/gallery_behavior_test \
-            $(BUILD)/jumpman_behavior_test \
             $(BUILD)/seats_test $(BUILD)/session_seats_test
 
 .PHONY: all clean cli core check
@@ -86,21 +79,9 @@ $(BUILD)/%_test: host/%_test.c $(BUILD)/ffi/game_ffi.o $(GK_OBJ) $(EX_OBJ) $(COR
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Iffi $(LINK_INPUTS) $(LDLIBS) -o $@
 
-# The breakout fixture includes examples/breakout/game_breakout.c to drive the
-# game's own static lifecycle and state without a production test API, so it
-# defines ml_game_breakout itself and must not also link the game's object.
-$(BUILD)/breakout_progression_test: host/breakout_progression_test.c $(BUILD)/ffi/game_ffi.o $(GK_OBJ) $(filter-out $(BUILD)/examples/breakout/game_breakout.o,$(EX_OBJ)) $(CORE_LIB)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Iffi $(LINK_INPUTS) $(LDLIBS) -o $@
-
-# Same pattern for the rally fixture, which places the ball in the state the
-# wall bug needs.
+# The wall fixture includes Rally's translation unit to place the ball at
+# the wall, so it must not also link the game's object.
 $(BUILD)/rally_wall_test: host/rally_wall_test.c $(BUILD)/ffi/game_ffi.o $(GK_OBJ) $(filter-out $(BUILD)/examples/rally/game_rally.o,$(EX_OBJ)) $(CORE_LIB)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Iffi $(LINK_INPUTS) $(LDLIBS) -o $@
-
-# And for the paddle-angle fixture, which parks the ball on the paddle's row.
-$(BUILD)/breakout_bounce_test: host/breakout_bounce_test.c $(BUILD)/ffi/game_ffi.o $(GK_OBJ) $(filter-out $(BUILD)/examples/breakout/game_breakout.o,$(EX_OBJ)) $(CORE_LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Iffi $(LINK_INPUTS) $(LDLIBS) -o $@
 
@@ -109,20 +90,8 @@ $(BUILD)/breakout_bounce_test: host/breakout_bounce_test.c $(BUILD)/ffi/game_ffi
 # ml_ctx_* the fixture replaces) and never the game's own object.
 FIXTURE_DEPS := $(BUILD)/src/view.o $(BUILD)/src/font_game8.o $(CORE_LIB)
 
-$(BUILD)/invaders_rounds_test: host/invaders_rounds_test.c $(FIXTURE_DEPS)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LINK_INPUTS) $(LDLIBS) -o $@
-
-# And the pace fixture, which needs no object of the game it includes at all.
-$(BUILD)/snake_pace_test: host/snake_pace_test.c $(FIXTURE_DEPS)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LINK_INPUTS) $(LDLIBS) -o $@
-
-$(BUILD)/tetris_preview_test: host/tetris_preview_test.c $(FIXTURE_DEPS)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LINK_INPUTS) $(LDLIBS) -o $@
-
-$(BUILD)/racer_behavior_test $(BUILD)/cave_behavior_test $(BUILD)/maze_behavior_test $(BUILD)/gallery_behavior_test $(BUILD)/jumpman_behavior_test: $(BUILD)/%_test: host/%_test.c $(FIXTURE_DEPS)
+$(BUILD)/snake_pace_test $(BUILD)/racer_behavior_test $(BUILD)/cave_behavior_test \
+$(BUILD)/maze_behavior_test $(BUILD)/gallery_behavior_test: $(BUILD)/%_test: host/%_test.c $(FIXTURE_DEPS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(LINK_INPUTS) $(LDLIBS) -o $@
 

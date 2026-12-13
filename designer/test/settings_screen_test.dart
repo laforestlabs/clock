@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,11 +13,15 @@ import 'package:mirror_designer/src/services/mirror_devices.dart';
 import 'package:mirror_designer/src/services/mirror_discovery.dart';
 import 'package:mirror_designer/src/services/mirror_display.dart';
 import 'package:mirror_designer/src/services/mirror_lan.dart';
+import 'package:mirror_designer/src/services/mirror_owner.dart';
 import 'package:mirror_designer/src/services/mirror_wifi_status.dart';
 import 'package:mirror_designer/src/services/user_view.dart';
 import 'package:mirror_designer/src/ui/mirror_screen.dart';
 import 'package:mirror_designer/src/ui/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/panel_check.dart';
+import 'support/test_owners.dart';
 
 MirrorEngine? _tryOpen() {
   try {
@@ -85,7 +90,7 @@ void main() {
   testWidgets('a bound device with no link cannot be flipped', (tester) async {
     final rig = _Rig();
     addTearDown(rig.dispose);
-    final device = await rig.registry.addLan('127.0.0.1', 8080);
+    final device = await rig.registry.addLan('127.0.0.1', mirrorHttpsPort, pairedId: 'aaaa00000001');
     final persisted = <bool>[];
     final controller = _controller(persisted);
     addTearDown(controller.dispose);
@@ -179,15 +184,15 @@ void main() {
   testWidgets('the device page offers no discovery of its own', (tester) async {
     final rig = _Rig();
     addTearDown(rig.dispose);
-    final device = await rig.registry.addLan('127.0.0.1', 8080);
+    final device = await rig.registry.addLan('127.0.0.1', mirrorHttpsPort, pairedId: 'aaaa00000001');
     final controller = _controller(<bool>[]);
     addTearDown(controller.dispose);
 
     await tester.pumpWidget(_mirrorScreen(controller, device));
     await tester.pumpAndSettle();
 
-    expect(find.text('127.0.0.1:8080'), findsOneWidget,
-        reason: 'this device\'s own address, port preserved');
+    expect(find.text('127.0.0.1:443'), findsOneWidget,
+        reason: 'this device’s confirmed HTTPS address');
     expect(find.textContaining('v0.2.34'), findsOneWidget,
         reason: 'the status read over that address is shown');
     // Finding devices is Add device's job now; a bound page must not be able
@@ -231,7 +236,8 @@ void main() {
     await tester.pumpWidget(_mirrorScreen(controller, device));
     await tester.pumpAndSettle();
 
-    expect(find.text('Connected to ${device.name}'), findsOneWidget);
+    expect(find.text('Connected to Study mirror'), findsOneWidget,
+        reason: 'the owner’s name comes from authenticated config, not the scan label');
     for (final label in <String>[
       'Push layout',
       'Configure',
@@ -291,8 +297,14 @@ class _Rig {
   final _Radio radio = _Radio();
   late final MirrorDevices registry = MirrorDevices(
     connectionFactory: radio.call,
-    lanFactory: (endpoint) =>
-        _FakeLan(() => _status(radio.idForEndpoint(endpoint))),
+    readOwner: radio.owners.read,
+    forgetOwner: radio.owners.forget,
+    lanFactory: (endpoint, ownerId) => _FakeLan(() async {
+      if (radio.idForEndpoint(endpoint) != ownerId || await radio.owners.read(ownerId) == null) {
+        throw MirrorApiException('Unverified fixture endpoint.');
+      }
+      return _status(ownerId);
+    }),
     browse: ({Duration timeout = const Duration(seconds: 5)}) =>
         const Stream<LanDevice>.empty(),
     scan: ({Duration timeout = const Duration(seconds: 6)}) async =>
@@ -309,8 +321,11 @@ class _Rig {
   /// creates it. BLE-only on purpose: the merge path a LAN record takes runs
   /// real file I/O, which a widget test's fake clock never delivers.
   Future<MirrorDevice> pair(String remoteId) async {
-    final device = await registry
-        .addBle(BleScanEntry(BluetoothDevice.fromId(remoteId), 'Nearby', -40));
+    final owner = (await radio.owners.read(_Radio.panels[remoteId]!.id))!;
+    final device = await registry.addBle(
+      BleScanEntry(BluetoothDevice.fromId(remoteId), 'Nearby', -40),
+      verifyOwner: ({required bool replacing}) async => fixturePanelCheck(owner),
+    );
     return device.mergedInto ?? device;
   }
 
@@ -343,13 +358,20 @@ MirrorStatus _status(String? id) => MirrorStatus(
     );
 
 class _Radio {
-  final Map<String, String> byRemoteId = <String, String>{
-    'REMOTE-A': 'aaaa00000001',
-    'REMOTE-B': 'aaaa00000002',
+  _Radio() {
+    for (final panel in panels.values) {
+      owners.enroll(panel.id);
+    }
+  }
+
+  final owners = TestOwners();
+  static const panels = {
+    'REMOTE-A': (id: 'aaaa00000001', name: 'Study mirror'),
+    'REMOTE-B': (id: 'aaaa00000002', name: 'Hall mirror'),
   };
   final Map<String, String> byEndpoint = <String, String>{
-    '127.0.0.1:8080': 'aaaa00000001',
-    '127.0.0.1:8081': 'aaaa00000002',
+    '127.0.0.1:443': panels['REMOTE-A']!.id,
+    '127.0.0.2:443': panels['REMOTE-B']!.id,
   };
 
   String? idForEndpoint(String endpoint) => byEndpoint[endpoint];
@@ -402,8 +424,20 @@ class _FakeConnection extends MirrorConnection {
     required String id,
     required String name,
     Duration timeout = const Duration(seconds: 35),
+    String? expectedOwnerId,
+    OwnerCheckPrompt? verifyOwner,
   }) async {
-    live = _FakeSession(firmwareId: radio.byRemoteId[id]);
+    final panel = _Radio.panels[id];
+    if (panel == null) throw OwnerAccessException.differentMirror;
+    final owner = await radio.owners.read(panel.id);
+    if (owner == null) throw OwnerAccessException.enroll;
+    if (expectedOwnerId == null) {
+      final check = await verifyOwner?.call(replacing: false);
+      if (check == null || !owner.verifiesCheck(check)) throw OwnerAccessException.enroll;
+    } else if (owner.id != expectedOwnerId) {
+      throw OwnerAccessException.differentMirror;
+    }
+    live = _FakeSession(owner.id, panel.name);
     notifyListeners();
   }
 
@@ -415,18 +449,18 @@ class _FakeConnection extends MirrorConnection {
 }
 
 class _FakeSession extends Fake implements BleSession {
-  _FakeSession({this.firmwareId});
+  _FakeSession(this.ownerId, this.name);
 
-  final String? firmwareId;
+  final String name;
+  @override
+  final String ownerId;
   final List<Map<String, dynamic>> configs = <Map<String, dynamic>>[];
   Object? pushError;
 
   @override
   Future<MirrorDeviceInfo?> getDeviceInfo() async {
-    final id = firmwareId;
-    if (id == null) return null;
     return MirrorDeviceInfo(
-      id: id,
+      id: ownerId,
       displayApi: 1,
       mode: DisplayMode.clock,
       baseMode: DisplayMode.clock,
@@ -443,7 +477,7 @@ class _FakeSession extends Fake implements BleSession {
   }
 
   @override
-  Future<String?> getConfigRaw() async => null;
+  Future<String> getConfigRaw() async => 'config ${jsonEncode({'name': name})}';
 
   // The device page reads these once when it opens on a live link; firmware
   // without the commands answers null and the controls stay hidden.
@@ -460,10 +494,13 @@ class _FakeSession extends Fake implements BleSession {
 class _FakeLan extends Fake implements MirrorLan {
   _FakeLan(this.statusBody);
 
-  final MirrorStatus Function() statusBody;
+  final Future<MirrorStatus> Function() statusBody;
 
   @override
   Future<MirrorStatus> status() async => statusBody();
+
+  @override
+  void close() {}
 }
 
 class _FakeEngine extends Fake implements MirrorEngine {

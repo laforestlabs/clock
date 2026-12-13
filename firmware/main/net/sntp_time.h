@@ -20,13 +20,14 @@ extern "C" {
 void sntp_time_start(void);
 
 /*
- * Fills m->now from the system clock, setting valid only once the time is
- * plausible. Before the first sync the clock reads 1970, and rendering that
+ * Fills m->now from the system clock, setting valid only after SNTP has
+ * supplied a plausible time this boot. Rendering the unsynced clock
  * would put a confident and completely wrong time on a mirror. Leaving it
  * invalid makes the clock widget show its placeholder instead.
  */
 void sntp_time_fill(ml_time *out);
 
+/* Same readiness gate used before opening a provider TLS connection. */
 bool sntp_time_is_synced(void);
 
 #ifdef __cplusplus

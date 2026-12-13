@@ -28,7 +28,7 @@
 extern "C" {
 #endif
 
-/* Universal game text: Jumpman's compact lettering and 3px-wide score digits.
+/* Universal game text: compact lettering and 3px-wide score digits.
  * Link the generated face directly: games must never silently fall back to a
  * larger font whose scores or labels would clip on the panel. */
 extern const ml_font ml_font_game8;

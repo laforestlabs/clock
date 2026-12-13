@@ -17,14 +17,17 @@ commands (`wifi forget`, `reboot`, `factory reset`, `begin`/`commit`/`abort`,
 `game start`/`game stop`) are deliberately never sent - a conformance run
 must not cost the owner their credentials. `--allow-writes` adds
 `set brightness`, which is put back where it was found.
+The report validates private replies in memory. It does not print names,
+network lists, coordinates, routes, or unrecognized response bodies.
 
     python3 tools/ble_check.py                          # sole mirror advertising
     python3 tools/ble_check.py --address DC:DA:0C:6B:CA:E6
     python3 tools/ble_check.py --allow-writes
 
 Exit status is 0 only when every checked command answered to contract.
-Requires `bleak` (python3 -m pip install bleak) and a working Bluetooth
-adapter; the mirror must be advertising.
+Requires bleak and a physically enrolled workstation Bluetooth bond (one of the
+two owner slots). Hold BOOT 3 seconds and release for CHECK. Never use an
+unencrypted legacy link; use the USB migration instructions in firmware/README.
 """
 
 from __future__ import annotations
@@ -38,14 +41,17 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+if __package__:
+    from .owner_link import confirm_panel
+else:
+    from owner_link import confirm_panel
+
 SERVICE_UUID = "5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a01"
 CMD_UUID = "5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a02"
 STATUS_UUID = "5f1b3c2a-9e74-4f6d-8a2b-1c3d5e7f9a04"
 
-# Broadcast to every link: a game notification, or the outcome of a credential
-# apply from the portal or the other phone. One can land between a request and
-# its reply, so the reader skips these; anything else that arrives where a
-# reply belongs is the failure being looked for.
+# Game broadcasts can arrive between request and reply; Wi-Fi results belong
+# to their requesting owner. Neither is a synchronous command reply.
 UNSOLICITED = ("game ", "wifi connect ")
 
 SCAN_START = re.compile(r"^wifi-scan start$")
@@ -60,7 +66,7 @@ def _re(pattern: str) -> Callable[[str], Optional[str]]:
     def judge(line: str) -> Optional[str]:
         if rx.match(line):
             return None
-        return "does not match %s: %s" % (pattern, shorten(repr(line)))
+        return "reply does not match %s" % pattern
 
     return judge
 
@@ -73,19 +79,19 @@ def _json_reply(prefix: str) -> Callable[[str], Optional[str]]:
 
     def judge(line: str) -> Optional[str]:
         if not line.startswith(head):
-            return "expected a '%s' reply, got %s" % (prefix, shorten(repr(line)))
+            return "expected a '%s' reply" % prefix
         body = line[len(head):]
         try:
-            json.loads(body)
+            if not isinstance(json.loads(body), dict):
+                return "expected a JSON object"
         except json.JSONDecodeError as e:
             # A reply cut off by a fixed buffer is the failure mode worth
             # naming: the prefix and the keys look right, so the break is at
             # the end, and the app's own parser is wrapped in a try/catch that
             # discards it silently.
             if not body.rstrip().endswith("}"):
-                return ("reply truncated at %d bytes, before its closing brace: "
-                        "%s" % (len(line), shorten(body)))
-            return "JSON body does not parse: %s" % e
+                return "reply truncated before its closing brace (%d characters)" % len(line)
+            return "JSON does not parse at line %d, column %d" % (e.lineno, e.colno)
         return None
 
     return judge
@@ -122,10 +128,6 @@ CHECKS = [
 ]
 
 
-def shorten(line: str, width: int = 96) -> str:
-    return line if len(line) <= width else line[: width - 1] + "\u2026"
-
-
 class Runner:
     """One connected link with a queue of status lines arriving on it."""
 
@@ -133,6 +135,7 @@ class Runner:
         self._client = client
         self.timeout = timeout
         self._lines: asyncio.Queue = asyncio.Queue()
+        self.version = "?"
 
     def on_notify(self, _characteristic, data: bytearray) -> None:
         self._lines.put_nowait(bytes(data).decode("utf-8", "replace"))
@@ -170,7 +173,15 @@ class Runner:
                 continue  # someone else's notification, not this answer
             reason = check.judge(line)
             if reason is None:
-                return True, line
+                if check.command == "ping":
+                    version = line.split()[1]
+                    if re.fullmatch(r"\d+\.\d+\.\d+", version):
+                        self.version = version
+                # These reply formats contain only checked numbers and fixed
+                # protocol words. Never echo free-form fields, even on success.
+                if check.command in ("get ota", "get memory", "get brightness", "get latency"):
+                    return True, line
+                return True, "valid reply"
             return False, "%s (this reply carries %s)" % (reason, check.what)
 
     async def scan(self) -> tuple[bool, str]:
@@ -192,8 +203,8 @@ class Runner:
             if SCAN_START.match(line):
                 break
             if SCAN_ERROR.match(line):
-                return False, "device refused the scan: %s" % line
-            return False, "unexpected reply %s" % shorten(repr(line))
+                return False, "device refused the scan"
+            return False, "unexpected reply before scan start"
 
         networks = 0
         while True:
@@ -203,7 +214,7 @@ class Runner:
                                "line(s) arrived first - the app waits for the "
                                "terminator" % (self.timeout, networks))
             if SCAN_ERROR.match(line):
-                return False, "device failed the scan: %s" % line
+                return False, "device failed the scan"
             if SCAN_ITEM.match(line):
                 networks += 1
                 continue
@@ -217,7 +228,7 @@ class Runner:
                 return True, "wifi-scan done %d" % reported
             if line.startswith(UNSOLICITED):
                 continue
-            return False, "unexpected reply %s" % shorten(repr(line))
+            return False, "unexpected reply during scan"
 
 
 async def find_mirror(address: Optional[str], name: Optional[str],
@@ -246,8 +257,7 @@ async def find_mirror(address: Optional[str], name: Optional[str],
     matches = [(d, a) for d, a in seen.values()
                if name is None or name.lower() in (a.local_name or "").lower()]
     if len(matches) != 1:
-        listing = ", ".join("%s (%s)" % (a.local_name or d.address, d.address)
-                            for d, a in seen.values())
+        listing = ", ".join(d.address for d, _ in seen.values())
         sys.exit("%d mirrors advertising; pass --address or --name: %s"
                  % (len(matches), listing))
     return matches[0][0]
@@ -269,10 +279,10 @@ async def write_check(runner: Runner, command: str, want: str, results: list,
                 return
             if line.startswith(UNSOLICITED):
                 continue
-            results.append((label, line == want, shorten(line)))
+            results.append((label, line == want, want if line == want else "unexpected reply"))
             return
     except Exception as e:  # BleakError, a dropped link, an ATT error
-        results.append((label, False, "transport error: %s" % e))
+        results.append((label, False, "transport error: %s" % type(e).__name__))
 
 
 async def brightness_writes(runner: Runner, results: list) -> None:
@@ -293,10 +303,10 @@ async def brightness_writes(runner: Runner, results: list) -> None:
                 before = m
             elif not line.startswith(UNSOLICITED):
                 results.append(("set brightness", False,
-                                "unexpected reply %s" % shorten(repr(line))))
+                                "unexpected reply before brightness change"))
                 return
     except Exception as e:
-        results.append(("set brightness", False, "transport error: %s" % e))
+        results.append(("set brightness", False, "transport error: %s" % type(e).__name__))
         return
 
     value, mode = int(before.group(1)), before.group(2)
@@ -318,18 +328,19 @@ async def guarded(coro) -> tuple:
     try:
         return await coro
     except Exception as e:
-        return False, "transport error: %s" % e
+        return False, "transport error: %s" % type(e).__name__
 
 
 async def run(args) -> int:
     from bleak import BleakClient
 
     device = await find_mirror(args.address, args.name, args.discover_timeout)
-    print("mirror %s (%s)" % (device.address, device.name or "?"))
+    print("mirror %s" % device.address)
 
     results: list = []
 
     async with BleakClient(device) as client:
+        await confirm_panel(client)
         runner = Runner(client, args.timeout)
         await client.start_notify(STATUS_UUID, runner.on_notify)
         await asyncio.sleep(0.5)  # let the subscription settle
@@ -349,17 +360,14 @@ async def run(args) -> int:
 
         await client.stop_notify(STATUS_UUID)
 
-    version = "?"
     failures = 0
     for command, ok, detail in results:
         if not ok:
             failures += 1
         print("%-4s %-22s %s" % ("ok" if ok else "FAIL", command, detail))
-        if command == "ping" and ok:
-            version = detail.split()[1]
 
     print("\n%d command(s), %d failure(s), firmware %s"
-          % (len(results), failures, version))
+          % (len(results), failures, runner.version))
     return 1 if failures else 0
 
 

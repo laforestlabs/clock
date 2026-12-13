@@ -40,7 +40,7 @@ import 'package:mirror_designer/src/ui/app.dart';
 
 /// One endpoint's HTTP, with the answers the test controls.
 class _Lan extends MirrorLan {
-  _Lan(super.endpoint);
+  _Lan(String endpoint) : super(endpoint, ownerId: 'aaaa00000001');
 
   /// Every request that reached this endpoint, so a test can prove none did.
   int calls = 0;
@@ -129,7 +129,7 @@ class _Fixture {
   late final MirrorDevices registry;
   final Map<String, _Lan> lans = <String, _Lan>{};
 
-  MirrorLan lan(String endpoint) =>
+  MirrorLan lan(String endpoint, String ownerId) =>
       lans.putIfAbsent(endpoint, () => _Lan(endpoint));
 
   _Lan lanAt(String endpoint) =>
@@ -225,7 +225,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final device = await fixture.registry.addLan('127.0.0.1', 8080);
+    final device = await fixture.registry.addLan('127.0.0.1', 8080, pairedId: 'aaaa00000001');
     final lan = fixture.lanAt('127.0.0.1:8080');
     expect(device.width, 64, reason: 'the first status reports the panel');
 
@@ -297,7 +297,7 @@ void main() {
     addTearDown(engine.dispose);
 
     // A mirror the registry remembers, reachable and identified.
-    await fixture.registry.addLan('127.0.0.1', 8080);
+    await fixture.registry.addLan('127.0.0.1', 8080, pairedId: 'aaaa00000001');
     final lan = fixture.lanAt('127.0.0.1:8080');
     final remembered = lan.calls;
     expect(remembered, greaterThan(0),

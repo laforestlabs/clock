@@ -8,9 +8,7 @@
 # (lib/, pubspec.yaml, src/CMakeLists.txt) is committed and is never touched by
 # this script.
 #
-# Both applications that build against this package call this script -
-# designer/setup.sh and jumpman_editor/setup.sh - so this is the one copy of
-# the step they share.
+# Called by designer/setup.sh.
 #
 # Safe to re-run. It only fills in what is missing.
 #

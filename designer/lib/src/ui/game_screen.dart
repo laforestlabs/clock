@@ -77,7 +77,6 @@ import 'package:mirror_core_ffi/mirror_core_ffi.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
 import '../controller.dart';
-import '../services/jumpman_progress.dart';
 import '../services/mirror_ble.dart';
 import '../services/mirror_ble_game.dart';
 import '../services/mirror_ble_status.dart';
@@ -194,16 +193,12 @@ final class _SemanticSource extends _InputSource {
   int get hashCode => Object.hash('semantic', control);
 }
 
-/// Human-facing copy for one game: what it asks of the player, and the names
-/// of any controls whose wire label names a code rather than an action.
+/// The name, goal and player-side descriptions used on either display.
 class _GameCopy {
-  const _GameCopy(
-      {required this.goal,
-      this.aliases = const <String, String>{},
-      this.sides = const <String>[]});
+  const _GameCopy(this.name, {required this.goal, this.sides = const []});
 
+  final String name;
   final String goal;
-  final Map<String, String> aliases;
 
   /// What each player's half is called, by seat: seat N is `sides[N - 1]`.
   /// Empty for a game with a single seat, which has no second half to name.
@@ -220,25 +215,20 @@ enum _MotionPhase {
   calibrating,
 }
 
-/// One pad button of the round on screen: its index in the held state (which
-/// is its control code), the wire label it carries, the human label drawn on
-/// it, and the keys it answers to.
+/// One pad button's input code, wire label and keyboard hint.
 class _PadSpec {
   const _PadSpec({
     required this.index,
     required this.wire,
-    required this.label,
     required this.hint,
   });
 
   final int index;
   final String wire;
-  final String label;
   final String hint;
 
   /// Whether this pad is a movement direction rather than an action.
-  bool get isDirection =>
-      label == wire && _GameScreenState._directionWires.contains(wire);
+  bool get isDirection => _GameScreenState._directionWires.contains(wire);
 }
 
 /// The largest zoom that shows a [canvasWidth]x[canvasHeight] game inside a
@@ -265,10 +255,11 @@ class GameScreen extends StatefulWidget {
     this.decodeFrame,
     this.simplified = false,
     this.requireDevice = false,
-  });
+  }) : assert(requireDevice || controller != null);
 
-  /// Shares veneer and LED settings with the layout designer.
-  final DesignerController controller;
+  /// Shares veneer and LED settings with the layout designer. A device-only
+  /// route still works when the native preview engine is unavailable.
+  final DesignerController? controller;
 
   /// The app-scoped BLE link. While connected, this screen becomes a gamepad
   /// for the game the mirror runs on its panel; the simulation below is only
@@ -364,11 +355,6 @@ class _GameScreenState extends State<GameScreen>
   /// other phone back before it can continue.
   static const String _gameWaitingReason = 'waiting';
 
-  /// The line the device broadcasts when it earned a course but could not write
-  /// it to its own storage (`game progress unsaved`). The unlock it just made
-  /// is not durable, and only the player can do anything about that.
-  static const String _mirrorUnsavedLine = 'game progress unsaved';
-
   /// The lowest side a pad button may shrink to. A play surface that cannot
   /// give every button this much room is refused, not clipped.
   static const double _minPadSide = 48;
@@ -378,8 +364,8 @@ class _GameScreenState extends State<GameScreen>
   /// reserves its spacing in.
   static const double _padGap = 8;
 
-  /// Tetris's legacy manual-pad cap, also the width of compact axis readouts.
-  static const double _maxPadSide = 96;
+  /// The width of axis readouts when there are no action buttons beside them.
+  static const double _axisReadoutWidth = 96;
 
   /// The wire labels that mean movement. Everything else a round declares
   /// (Shoot today, any action tomorrow) is an action button.
@@ -396,65 +382,46 @@ class _GameScreenState extends State<GameScreen>
   /// positional rather than something to press.
   static const Set<String> _tiltLabels = <String>{'TiltX', 'TiltY'};
 
-  /// Human-facing copy for the games this build ships: the one-sentence goal
-  /// the setup view and Help show, and the names of controls whose wire label
-  /// names the code rather than the action.
-  ///
-  /// This is presentation only. No gameplay rule and no network code lives
-  /// here, and a game the app does not know - a mirror id this build does not
-  /// compile - keeps its raw name with no invented instructions.
+  /// Presentation for the supported catalogue. Mirror labels do not depend
+  /// on the phone having a local copy of the native game library.
   static const Map<String, _GameCopy> _gameCopy = <String, _GameCopy>{
     'rally': _GameCopy(
+      'Rally',
       goal: 'Move your paddle up and down. Get the ball past the computer.',
       // The two halves of the board, so a two-phone round can name the paddle
       // the player actually steers instead of leaving them to work it out.
       sides: <String>['left paddle (cyan)', 'right paddle (pink)'],
     ),
     'snake': _GameCopy(
+      'Snake',
       goal: 'Eat the food and avoid the walls and your tail. '
           'You cannot reverse direction.',
     ),
-    'tetris': _GameCopy(
-      goal: 'Fill rows to clear them. Rotate pieces and hold Soft drop to '
-          'fall faster.',
-      aliases: <String, String>{'Up': 'Rotate', 'Down': 'Soft drop'},
-    ),
-    'breakout': _GameCopy(
-      goal: 'Clear the bricks and keep the ball in play. '
-          'You have three lives.',
-    ),
-    'invaders': _GameCopy(
-      goal: 'Move left and right, and shoot before the invaders reach you.',
-    ),
     'probe': _GameCopy(
+      'Probe',
       goal: 'The tilt visualiser: the red dot sits where the phone points. '
           'Move it with the buttons or with tilt.',
     ),
     'racer': _GameCopy(
+      'Tilt Racer',
       goal: 'Tilt left and right to dodge traffic. Three crashes end the run.',
     ),
     'cave': _GameCopy(
+      'Cave Flyer',
       goal:
           'Tilt forward and back to guide your ship through the cave. Avoid the walls.',
     ),
     'maze': _GameCopy(
+      'Maze Collector',
       goal:
           'Tilt toward a passage to move. Collect three keys and reach the exit before time runs out.',
     ),
     'gallery': _GameCopy(
+      'Target Gallery',
       goal:
           'Tilt to aim and hold Shoot to hit targets. Consecutive hits earn more points.',
     ),
-    'jumpman': _GameCopy(
-      goal:
-          'Run right, jump the gaps and stomp the goombas. Bump the ? blocks for coins, '
-          'grab a mushroom to take an extra hit, and reach the flagpole.',
-    ),
   };
-
-  /// The goal sentence for a game id, or null for one this build does not
-  /// know. Never invented: an unknown mirror game simply has no goal to show.
-  static String? _goalFor(String id) => _gameCopy[id]?.goal;
 
   /// The keys each control answers to, shown on its pad so the mapping is
   /// visible without opening anything.
@@ -464,7 +431,6 @@ class _GameScreenState extends State<GameScreen>
     'Left': 'Left / A',
     'Right': 'Right / D',
     'Shoot': 'Space',
-    'Jump': 'Space',
   };
 
   int _sizeIndex = 0;
@@ -519,99 +485,15 @@ class _GameScreenState extends State<GameScreen>
   /// pad size, so the one pause it schedules is not scheduled again.
   bool _spacePauseScheduled = false;
 
-  List<GameInfo> _games = const <GameInfo>[];
-  int _gameIndex = 0;
+  Map<String, GameInfo> _games = const <String, GameInfo>{};
+  GameInfo? _localSelection;
 
   /// Why the local game library is unavailable, or null when it loaded. A
   /// missing library is presented in place of the picker instead of crashing
   /// the screen during startup.
   String? _libraryError;
 
-  // ---------------------------------------------------------- the campaign
-  //
-  // Jumpman ships as a three-course campaign whose ceiling this phone
-  // remembers (jumpman_progress.dart). The picker therefore offers one more
-  // decision than "which game": which course, of the ones already earned. The
-  // runtime is told both numbers when a campaign round opens, and it reports
-  // the ceiling back the moment a course is beaten - not when the player gives
-  // up - so an unlock is never lost by leaving the round.
-
-  /// The highest course this phone has unlocked. Read from the progress store
-  /// before any campaign round may start; course 1 until then.
-  int _jumpmanUnlocked = 1;
-
-  /// The course a fresh campaign round starts at: the picker's selection. The
-  /// loaded ceiling picks the first one, a course the player earns during a run
-  /// moves it to that course (the runtime has already handed the run over to it),
-  /// and replaying an earlier course leaves it where the player put it - which
-  /// it must, because a run below the frontier can never raise the ceiling.
-  int _jumpmanCourse = 1;
-
-  /// Whether the player has chosen a course on this screen. The loaded ceiling
-  /// only picks the initial selection; a choice made here is never overridden
-  /// by it.
-  bool _jumpmanCourseChosen = false;
-
-  /// Whether the stored campaign ceiling has been read. Until it has, no
-  /// campaign round starts: a round opened with a guessed ceiling would gate
-  /// the courses wrongly, and its first win would be saved over progress the
-  /// player had long since earned past.
-  bool _jumpmanLoaded = false;
-
-  /// The course the local round on screen is on. It starts at the course that
-  /// was picked and follows the runtime as the campaign hands the run over to
-  /// the next course - so the header names the course actually being played,
-  /// and Restart starts over on it. Null when the round is not a campaign one.
-  int? _jumpmanRoundCourse;
-
-  /// The course this round earned, or null. The runtime raises its ceiling the
-  /// moment a flag is reached, mid-run, so this is set while the round that did
-  /// the earning is still on screen, and cleared with the round.
-  int? _jumpmanEarnedCourse;
-
-  /// An unlock the runtime reported that the store has not accepted yet. Kept
-  /// as the newest ceiling, so a later successful write never saves a lower one.
-  int? _unsavedJumpmanUnlocked;
-
-  /// Whether a progress write is in flight, so one at a time goes out.
-  bool _savingJumpman = false;
-
-  /// Why the campaign progress could not be read or saved, or null. Shown
-  /// where the campaign is offered and beside the round it affects, so a
-  /// progress that was not stored is visible instead of quietly lost.
-  String? _jumpmanError;
-
-  /// The mirror's own campaign progress, from `game progress jumpman`: which
-  /// course the device is running (0 when idle) and the highest one it has
-  /// unlocked. Null until the device has answered, and on firmware that does
-  /// not have the command - the mirror's campaign is then offered as the single
-  /// course such a device ships.
-  MirrorGameProgress? _mirrorProgress;
-
-  /// Why the mirror's own campaign progress could not be read, or null. A
-  /// device that refuses the question - its storage is unavailable - says so
-  /// rather than being mistaken for firmware that has no campaign at all.
-  String? _mirrorProgressError;
-
-  /// The course a fresh mirror campaign round asks the device for. Set to the
-  /// mirror's own unlocked course when its progress is first read, and left
-  /// where the player puts it after that.
-  int _mirrorCourse = 1;
-
-  /// Whether the player has chosen the mirror's course on this screen.
-  bool _mirrorCourseChosen = false;
-
-  /// The course this phone asked the mirror to start, or null when it asked for
-  /// none. Restart replays it; the device's own progress is what decides what
-  /// may be asked for.
-  int? _mirrorRoundCourse;
-
-  /// The course the mirror raised its ceiling to while this screen had a round
-  /// on it, or null. The device is the authority on its own progress, so this
-  /// only reports what the device said happened during the round on screen.
-  int? _mirrorEarnedCourse;
-
-  DesignerController get _c => widget.controller;
+  DesignerController get _previewController => widget.controller!;
   MirrorConnection get _connection => widget.connection;
 
   // Controller mode: the mirror runs the game, this phone streams buttons.
@@ -621,10 +503,8 @@ class _GameScreenState extends State<GameScreen>
   // about whether a game is running.
   List<String>? _mirrorGameIds;
 
-  /// The mirror game the picker has selected, or null for "the first one the
-  /// mirror offers". The selection is an id rather than an index because the
-  /// mirror's catalogue arrives as ids and the dropdown indexes into whatever
-  /// the device listed.
+  /// Keep the selection by identity across reconnects. If it disappears,
+  /// starting another game requires picking it explicitly.
   String? _mirrorSelected;
   bool _mirrorUnsupported = false;
   bool _mirrorLoading = false;
@@ -827,24 +707,19 @@ class _GameScreenState extends State<GameScreen>
     unawaited(SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
       DeviceOrientation.landscapeLeft,
     ]));
-    try {
-      _games = GameEngine.games;
-    } on GameLibraryException catch (e) {
-      // The native library is missing the game symbols: present that instead
-      // of crashing the route during its first build.
-      _games = const <GameInfo>[];
-      _libraryError = e.message;
+    if (widget.controller != null) {
+      try {
+        _games = <String, GameInfo>{
+          for (final game in GameEngine.games)
+            if (kSupportedGameIds.contains(game.id)) game.id: game,
+        };
+        _localSelection = _games.values.firstOrNull;
+      } on GameLibraryException catch (e) {
+        _libraryError = e.message;
+      }
     }
     _ticker = Ticker(_onTick);
     _gameplayFocus = FocusNode();
-    // The campaign's ceiling is asked for as the screen opens, so it is in
-    // hand long before a course is picked: a Jumpman round does not start
-    // until it has been read, and a store that cannot be read is said on
-    // screen rather than played over from course 1. Only asked for where the
-    // build actually has the campaign to offer.
-    if (_games.any((GameInfo game) => game.id == kJumpmanGameId)) {
-      unawaited(_loadJumpmanProgress());
-    }
     // The app leaving the foreground is an interruption like any other: a
     // suspended phone must not keep driving (or keep a mirror game running
     // unattended).
@@ -946,32 +821,13 @@ class _GameScreenState extends State<GameScreen>
     super.dispose();
   }
 
-  /// The games the picker offers, in catalogue order. The probe is one of
-  /// them: it is the tilt visualiser - a red dot that sits where the phone
-  /// points - and picking it is how a player sees what motion control is
-  /// doing before a round depends on it.
-  List<GameInfo> get _playableGames => _games;
+  /// This link must have advertised the id as well as this app supporting it.
+  /// The catalogue contains only the intersection, never a native game index.
+  bool _mirrorOffers(String? id) =>
+      id != null && (_mirrorGameIds?.contains(id) ?? false);
 
-  static bool _isProbeId(String id) => id == 'probe';
-
-  /// The mirror's catalogue, as offered by its own picker.
-  List<String> get _mirrorPlayableIds => _mirrorGameIds ?? const <String>[];
-
-  /// The game a fresh Start on the mirror begins: the picker's selection, or
-  /// the mirror's first game that is played for score. The probe is never
-  /// picked for a player who has not asked for it: it is a diagnostic, not a
-  /// round, so it stays out of the default and nothing startles a player with
-  /// it. Null when the mirror offers none.
-  String? get _mirrorPlayableSelection {
-    final playable = _mirrorPlayableIds;
-    if (playable.isEmpty) return null;
-    final selected = _mirrorSelected;
-    if (selected != null && playable.contains(selected)) return selected;
-    for (final id in playable) {
-      if (!_isProbeId(id)) return id;
-    }
-    return playable.first;
-  }
+  String? get _mirrorPlayableSelection =>
+      _mirrorOffers(_mirrorSelected) ? _mirrorSelected : null;
 
   /// Hand keyboard control back to the round after a picker selection. The
   /// setup view lives inside the gameplay Focus, so without this a keyboard
@@ -983,189 +839,17 @@ class _GameScreenState extends State<GameScreen>
     _gameplayFocus.requestFocus();
   }
 
-  /// Whether this build knows [id] to be a game with a second seat. Only the
-  /// catalogue can say - the mirror lists ids, not player counts - so an id
-  /// this build does not compile is treated as solo-only and the round is
-  /// started exactly as it was before two phones were possible.
-  bool _mirrorTakesTwo(String? id) {
-    if (id == null) return false;
-    for (final game in _games) {
-      if (game.id == id) return game.maxPlayers > 1;
-    }
-    return false;
-  }
-
-  /// How many seats a fresh Start asks the mirror for. Two only for a game
-  /// this build knows to take a second player and only in two-phone mode, so
-  /// the count and the chips can never disagree.
-  int get _mirrorStartPlayers => _playerMode == _PlayerMode.two &&
-          _mirrorTakesTwo(_mirrorPlayableSelection)
-      ? 2
-      : 1;
-
-  // ------------------------------------------------------ campaign progress
-
-  /// Read the highest course this phone has unlocked. A store that cannot be
-  /// read leaves the campaign closed, with the reason and a way to ask again on
-  /// screen: guessing course 1 would gate the courses wrongly and the first win
-  /// would be saved over progress the player had already earned past.
-  Future<void> _loadJumpmanProgress() async {
-    try {
-      final unlocked = await loadJumpmanUnlocked();
-      if (!mounted) return;
-      setState(() {
-        _jumpmanUnlocked = unlocked;
-        // The campaign continues where it was left, unless the player has
-        // already picked a course on this screen.
-        if (!_jumpmanCourseChosen) _jumpmanCourse = unlocked;
-        _jumpmanLoaded = true;
-        _jumpmanError = null;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _jumpmanLoaded = false;
-        _jumpmanError = 'Could not read the campaign progress: $error';
-      });
-    }
-  }
-
-  /// Drain earned unlocks in order, including a newer one earned while a write
-  /// was pending. Failure leaves the pending value available for explicit retry.
-  Future<void> _flushJumpmanProgress() async {
-    if (_unsavedJumpmanUnlocked == null || _savingJumpman) return;
-    _savingJumpman = true;
-    try {
-      while (_unsavedJumpmanUnlocked != null) {
-        final value = _unsavedJumpmanUnlocked!;
-        await saveJumpmanUnlocked(value);
-        if (_unsavedJumpmanUnlocked == value) _unsavedJumpmanUnlocked = null;
-        if (mounted) setState(() => _jumpmanError = null);
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() => _jumpmanError =
-            'Course $_unsavedJumpmanUnlocked was unlocked but could not be saved: $error');
-      }
-    } finally {
-      _savingJumpman = false;
-    }
-  }
-
-  /// Take the campaign's own report of where the round has got to, read after
-  /// every step.
-  ///
-  /// Two numbers matter and both come from the runtime: the course the run is
-  /// on - it hands over to the next one at a flag, score and lives intact - and
-  /// the ceiling, which rises at that same moment rather than when the run ends.
-  /// The store is touched only when the ceiling actually rose, never once per
-  /// frame, and the header only rebuilds when one of the two numbers changed.
-  void _syncLocalCampaign(GameEngine engine) {
-    final int course, unlocked;
-    try {
-      course = engine.course;
-      unlocked = engine.unlockedCourse;
-    } on StateError {
-      return;
-    }
-    final int? live = course >= 1 ? course : null;
-    final int clamped = clampJumpmanCourse(unlocked);
-    final bool rose = _jumpmanLoaded && clamped > _jumpmanUnlocked;
-    if (live == _jumpmanRoundCourse && !rose) return;
-    setState(() {
-      if (live != null) _jumpmanRoundCourse = live;
-      if (rose) {
-        _jumpmanUnlocked = clamped;
-        // Only a run that reached the frontier can raise the ceiling, so a
-        // fresh start follows the course just earned; a replay below the
-        // frontier never gets here and leaves the picker where the player put
-        // it.
-        _jumpmanCourse = clamped;
-        _jumpmanEarnedCourse = clamped;
-        _unsavedJumpmanUnlocked = clamped;
-      }
-    });
-    if (rose) unawaited(_flushJumpmanProgress());
-  }
-
-  /// The course a fresh mirror campaign round asks the device for, or null when
-  /// there is nothing to ask: an earlier course, or firmware that does not
-  /// report its progress, which is left to start its own default course.
-  ///
-  /// The device is the authority on what its campaign has unlocked, so a course
-  /// this phone has selected but the mirror has not earned is capped rather
-  /// than sent to be refused.
-  int? _mirrorStartCourse(String id) {
-    final progress = _mirrorProgress;
-    if (id != kJumpmanGameId || progress == null) return null;
-    final unlocked = clampJumpmanCourse(progress.unlockedCourse);
-    final selected = clampJumpmanCourse(_mirrorCourse);
-    return selected > unlocked ? unlocked : selected;
-  }
-
-  /// Ask the mirror how far its own campaign has got. Never fatal, and never
-  /// silent about a refusal: firmware without the command answers null (the
-  /// mirror's campaign is then offered as the single course such a device
-  /// ships), while a device that refuses - its storage is unavailable - says so
-  /// where the course picker would be.
-  Future<void> _refreshMirrorProgress(BleSession session) async {
-    MirrorGameProgress? progress;
-    String? failure;
-    try {
-      progress = await session.gameProgress();
-    } on BlePushException catch (e) {
-      failure = e.message;
-    } catch (error) {
-      failure = error.toString();
-    }
-    if (!mounted || !identical(_connection.session, session)) return;
-    setState(() {
-      _mirrorProgressError = failure;
-      _applyMirrorProgress(progress);
-    });
-  }
-
-  /// The mirror pushed its own progress: the course it is running (0 when idle
-  /// or when the round is not Jumpman) and the highest one unlocked on the
-  /// device.
-  ///
-  /// The device is the authority - nothing here is written to this phone's own
-  /// progress, and a course it has not earned is not selected - and its report
-  /// is also what decides which courses this screen may offer to start.
-  void _onMirrorProgress(MirrorGameProgress progress) {
-    setState(() {
-      _mirrorProgressError = null;
-      _applyMirrorProgress(progress);
-    });
-  }
-
-  /// Record one report from the device. [progress] is null when the device has
-  /// no progress to report at all: the campaign is then offered as one course
-  /// and no course is named on a start.
-  void _applyMirrorProgress(MirrorGameProgress? progress) {
-    final int? previous = _mirrorProgress?.unlockedCourse;
-    _mirrorProgress = progress;
-    if (progress == null) return;
-    if (!_mirrorCourseChosen) {
-      _mirrorCourse = clampJumpmanCourse(progress.unlockedCourse);
-    }
-    // A ceiling the device raised while this screen had a round on it: what
-    // the round on screen just earned, said beside it. A ceiling that was
-    // already higher - a round joined after the device got there - is not this
-    // round's doing and is not claimed as such.
-    if (_mirrorGameId != null &&
-        previous != null &&
-        progress.unlockedCourse > previous) {
-      _mirrorEarnedCourse = clampJumpmanCourse(progress.unlockedCourse);
-    }
-  }
+  /// The BLE catalogue lists ids rather than seat counts. If the local
+  /// engine is absent, the known two-player sides still allow a hardware
+  /// round to be started from this phone.
+  bool _mirrorTakesTwo(String id) =>
+      (_games[id]?.maxPlayers ?? _gameCopy[id]!.sides.length) > 1;
 
   /// Start the game the picker shows.
   void _startGame() {
     if (_isControllerMode) return;
-    final games = _playableGames;
-    if (games.isEmpty || _gameIndex >= games.length) return;
-    _startLocalGame(games[_gameIndex]);
+    final game = _localSelection;
+    if (game != null) _startLocalGame(game);
   }
 
   /// Start the game the picker shows, establishing tilt neutral first when the
@@ -1177,9 +861,8 @@ class _GameScreenState extends State<GameScreen>
     // device. Refused here as well as in [_startGame], because a keyboard
     // activation can reach this path without the button that draws it.
     if (_isControllerMode) return;
-    final games = _playableGames;
-    if (games.isEmpty || _gameIndex >= games.length) return;
-    final game = games[_gameIndex];
+    final game = _localSelection;
+    if (game == null) return;
     if (!await _motionAllowsPlay()) return;
     if (!mounted) return;
     _startLocalGame(game);
@@ -1202,36 +885,16 @@ class _GameScreenState extends State<GameScreen>
   /// Start (or restart) one local game. A library failure leaves the setup
   /// view in place with the reason on screen: nothing is indexed blindly.
   ///
-  /// [course] names the campaign course to open. Null means the picker's
-  /// selection, which is what a fresh Start uses; Restart passes the course the
-  /// round on screen was started at, so playing it again replays it.
-  ///
   /// A restart opens a fresh session: the previous engine and its frame are
   /// destroyed rather than resumed, its decode - if one is still in flight -
   /// is invalidated so it cannot draw over the new round, and every input
   /// source is released so a key that was down in the old round cannot appear
   /// pressed in the new one.
-  void _startLocalGame(GameInfo game, {int? course}) {
+  void _startLocalGame(GameInfo game) {
     // The last line of defence for the device contract, whatever called in:
     // while this screen is a device's gamepad, no native round is opened
     // here. A session that went away is not a reason to simulate instead.
     if (_isControllerMode) return;
-    final campaign = game.id == kJumpmanGameId;
-    // A campaign round needs the ceiling the store holds, and it is not
-    // guessed: opening one before the read lands could gate the courses wrongly
-    // and would save the first win over progress already earned.
-    if (campaign && !_jumpmanLoaded) {
-      _showMessage(_jumpmanError ?? 'The campaign progress is still loading');
-      return;
-    }
-    final startCourse =
-        campaign ? clampJumpmanCourse(course ?? _jumpmanCourse) : null;
-    // The picker disables the courses that are still locked; this is the same
-    // rule at the last moment before the runtime would refuse it.
-    if (campaign && startCourse! > _jumpmanUnlocked) {
-      _showMessage('Course $startCourse is not unlocked yet');
-      return;
-    }
     final panel = _panelSizes[_sizeIndex];
     _disposeLocalSession();
     final GameEngine engine;
@@ -1245,11 +908,6 @@ class _GameScreenState extends State<GameScreen>
         // engine. Rally's absent second player is the AI the runtime attaches;
         // multiplayer support stays in the runtime, the FFI, and the CLI.
         players: 1,
-        // The campaign opens at the course asked for, bounded by what the
-        // player has earned. Every other game - and an editor-injected level -
-        // is opened without a course, which is what leaves it a single round.
-        course: startCourse,
-        unlockedCourse: campaign ? _jumpmanUnlocked : 1,
       );
     } on GameLibraryException catch (e) {
       setState(() {
@@ -1261,7 +919,6 @@ class _GameScreenState extends State<GameScreen>
         _held = const <int>[];
         _localGame = null;
         _localControls = const <GameControl>[];
-        _jumpmanRoundCourse = null;
       });
       return;
     }
@@ -1269,8 +926,6 @@ class _GameScreenState extends State<GameScreen>
       _engine = engine;
       _localGame = game;
       _localControls = game.controls;
-      _jumpmanRoundCourse = startCourse;
-      _jumpmanEarnedCourse = null;
       _phase = _PlayPhase.playing;
       _libraryError = null;
       _playError = null;
@@ -1357,9 +1012,6 @@ class _GameScreenState extends State<GameScreen>
     _disposeLocalSession();
     _discardMotion();
     setState(() => _phase = _PlayPhase.idle);
-    // An unlock the store refused is asked for again now that the player is
-    // back at the picker, which is where a failure is visible.
-    unawaited(_flushJumpmanProgress());
   }
 
   // -------------------------------------------------- local frame lifecycle
@@ -1402,8 +1054,6 @@ class _GameScreenState extends State<GameScreen>
     _frame = null;
     _localGame = null;
     _localControls = const <GameControl>[];
-    _jumpmanRoundCourse = null;
-    _jumpmanEarnedCourse = null;
     _held = const <int>[];
     _playError = null;
     _lastTime = Duration.zero;
@@ -1543,26 +1193,11 @@ class _GameScreenState extends State<GameScreen>
   /// Hold control [index] for [source] and dispatch the state that results.
   /// A source that already holds the control is not a new press, and a round
   /// that is not live takes no input at all.
-  ///
-  /// A *second* source landing on Invaders' Shoot while another still holds it
-  /// is a press of its own, and the wire only carries held state: sending the
-  /// level again would look like more of the same hold. So that one case sends
-  /// an explicit Shoot-low frame and then the held state that follows it,
-  /// which is what the firmware reads as a press. Nothing about the sources,
-  /// the axes or the held state is changed to do it.
   void _pressControl(int index, _InputSource source) {
     if (_phase != _PlayPhase.playing) return;
     if (index < 0 || index >= _held.length) return;
     final owners = _sources.putIfAbsent(index, () => <Object>{});
-    final wasHeld = owners.isNotEmpty;
     if (!owners.add(source)) return;
-    if (wasHeld &&
-        _runningGameId == 'invaders' &&
-        index == _controlIndexForLabel('Shoot')) {
-      _dispatchInput(releasedControl: index);
-      _dispatchInput();
-      return;
-    }
     _applyInput();
   }
 
@@ -1628,8 +1263,8 @@ class _GameScreenState extends State<GameScreen>
   /// Two opposing directions held at once resolve to neutral for that axis: a
   /// round must never receive whichever one happens to sit last in the list.
   void _neutralizeOpposites(String a, String b) {
-    final first = _controlIndexForLabel(a);
-    final second = _controlIndexForLabel(b);
+    final first = _indexOfWire(a);
+    final second = _indexOfWire(b);
     if (first == null || second == null) return;
     if (first >= _held.length || second >= _held.length) return;
     if (_held[first] != 0 && _held[second] != 0) {
@@ -1639,15 +1274,12 @@ class _GameScreenState extends State<GameScreen>
   }
 
   /// Hand the current held state to whichever round is on screen, now.
-  /// [releasedControl] sends one control as up for this single frame while
-  /// everything else keeps its held value: the press edge a second finger on
-  /// Invaders' Shoot needs (see [_pressControl]).
-  void _dispatchInput({int? releasedControl}) {
+  void _dispatchInput() {
     if (_phase != _PlayPhase.playing) return;
     if (_isControllerMode) {
-      _sendMirrorInput(releasedControl: releasedControl);
+      _sendMirrorInput();
     } else {
-      _sendLocalInput(releasedControl: releasedControl);
+      _sendLocalInput();
     }
   }
 
@@ -1657,14 +1289,14 @@ class _GameScreenState extends State<GameScreen>
   /// direction moving. The values go through as they are: the native side
   /// resolves each control's declared type, so a button arrives as a level and
   /// an axis keeps its whole range (see GameEngine.input).
-  void _sendLocalInput({int? releasedControl}) {
+  void _sendLocalInput() {
     final engine = _engine;
     if (engine == null || _phase != _PlayPhase.playing) return;
     for (var i = 0; i < _held.length; i++) {
       engine.input(
         playerId: 1,
         code: i,
-        value: i == releasedControl ? 0 : _held[i],
+        value: _held[i],
       );
     }
   }
@@ -1732,32 +1364,12 @@ class _GameScreenState extends State<GameScreen>
 
   /// An action button's pointer moved. Leaving the rectangle releases the
   /// button and kills the pointer's press: the button is not re-armed by
-  /// sliding back into it. Invaders in motion mode is the exception - its
-  /// Shoot target is the whole play area, so there is no rectangle to leave.
+  /// sliding back into it.
   void _moveAction(int pointer, int index, bool inside) {
     if (_deadPointers.contains(pointer)) return;
     if (inside) return;
-    if (_runningGameId == 'invaders' &&
-        _inputMode == _InputMode.motion &&
-        index == _controlIndexForLabel('Shoot')) {
-      return;
-    }
     _deadPointers.add(pointer);
     _releaseControl(index, _PointerSource(pointer));
-  }
-
-  /// A press anywhere on the motion play area. Invaders in motion mode takes
-  /// its Shoot from the whole board, so a thumb that has to find one small
-  /// button does not have to: the surface is the control. The pointer is the
-  /// same source the Shoot pad would use, so a press that lands on both is one
-  /// press and not two.
-  void _pressMotionSurface(PointerDownEvent event) {
-    if (_phase != _PlayPhase.playing) return;
-    if (_inputMode != _InputMode.motion) return;
-    if (_runningGameId != 'invaders') return;
-    final shoot = _controlIndexForLabel('Shoot');
-    if (shoot == null) return;
-    _pressControl(shoot, _PointerSource(event.pointer));
   }
 
   /// Activate a pad the way an accessibility action does: one discrete press
@@ -1807,11 +1419,11 @@ class _GameScreenState extends State<GameScreen>
   /// Release every held control, tell the mirror so, and stop the sources
   /// that would keep the round alive. Used before every transition, before
   /// the input mode changes, and on the way out of the route.
-  void _releaseMirrorInput() {
+  void _releaseMirrorInput({bool sendRelease = true}) {
     _releaseAllInput();
     _lastMirrorSendMs = 0;
     _stopMirrorSources();
-    _sendReleasePacket();
+    if (sendRelease) _sendReleasePacket();
   }
 
   /// Tell the mirror that every control is released, without touching the
@@ -1863,15 +1475,12 @@ class _GameScreenState extends State<GameScreen>
   /// nothing to act on, and keeping the subscription is what lets the setup
   /// view notice a round another phone starts or stops without a reconnect.
   void _clearMirrorPlay() {
-    final owned = _mirrorGameId != null || _mirrorGame != null;
-    // Release while the game is still known: the zero packet is sized from
-    // its controls.
-    _releaseMirrorInput();
+    // The old round has stopped, changed links or is no longer identifiable.
+    // Release locally; a packet here could be delivered to its replacement.
+    _releaseMirrorInput(sendRelease: false);
     _mirrorGameId = null;
     _mirrorGame = null;
     _mirrorSession = null;
-    _mirrorRoundCourse = null;
-    _mirrorEarnedCourse = null;
     _playerId = 0;
     _mirrorNeed = 1;
     _pendingPaused = false;
@@ -1887,7 +1496,7 @@ class _GameScreenState extends State<GameScreen>
     _latency = null;
     _roundTripMs = 0;
     _ticks = 0;
-    if (owned) _phase = _PlayPhase.idle;
+    _phase = _PlayPhase.idle;
   }
 
   /// The remote state is unknown (a timeout, a malformed reply, or a dead
@@ -1940,12 +1549,14 @@ class _GameScreenState extends State<GameScreen>
     _seenSession = session;
     // A new link (or none) supersedes every transition still in flight.
     _opGeneration++;
+    _gameOverSub?.cancel();
+    _gameOverSub = null;
 
     if (session != null) {
       // Fresh link: reload the catalogue, or show the old-firmware view when
       // the gamepad channel itself is missing. A round from the previous link
       // cannot survive the replacement.
-      final unsupported = session.gameIn == null;
+      final unsupported = !session.supportsGameInput;
       final stale = _mirrorGameId != null || _mirrorGame != null;
       // This screen is the mirror's gamepad from here on, so a local preview
       // cannot stay behind it: an engine nobody can see or steer would keep
@@ -1957,18 +1568,8 @@ class _GameScreenState extends State<GameScreen>
         _mirrorGameIds = null;
         _mirrorLoading = false;
         _mirrorListError = null;
-        _mirrorSelected = null;
-        // The progress belonged to the link that went away; a replacement link
-        // is asked again rather than inheriting what the old device reported.
-        _mirrorProgress = null;
-        _mirrorProgressError = null;
-        _mirrorCourse = 1;
-        _mirrorCourseChosen = false;
-        if (stale) _clearMirrorPlay();
-        if (local) {
-          _disposeLocalSession();
-          _phase = _PlayPhase.idle;
-        }
+        if (local) _disposeLocalSession();
+        _clearMirrorPlay();
       });
       if (stale) {
         _showMessage('Mirror disconnected; the game ended.', dismissible: true);
@@ -1977,7 +1578,7 @@ class _GameScreenState extends State<GameScreen>
         // Listen for the link's whole life, not from the first start: a seat
         // count, a stop or a resume another phone causes has to reach this
         // screen while it is still only offering a join.
-        _attachStatusListener(session);
+        _gameOverSub = session.statusLines.listen(_onMirrorStatus);
         unawaited(_loadMirrorGames());
       }
       return;
@@ -1993,18 +1594,7 @@ class _GameScreenState extends State<GameScreen>
       _mirrorGameIds = null;
       _mirrorLoading = false;
       _mirrorListError = null;
-      _mirrorSelected = null;
-      _mirrorProgress = null;
-      _mirrorProgressError = null;
-      _mirrorCourse = 1;
-      _mirrorCourseChosen = false;
-      if (ended) {
-        _clearMirrorPlay();
-      } else if (_engine == null && _phase != _PlayPhase.idle) {
-        // Nothing local is on screen behind the link that went away, so idle
-        // is where the round state starts again.
-        _phase = _PlayPhase.idle;
-      }
+      _clearMirrorPlay();
     });
     if (ended) {
       // Never fall through to local setup without saying why.
@@ -2337,55 +1927,50 @@ class _GameScreenState extends State<GameScreen>
     }
   }
 
-  /// Fetch the mirror's game list. A null reply (old firmware answering
-  /// "unknown command") means the mirror has no games to list; a bare `games`
-  /// is an empty catalogue. Every failure keeps the link: a named device
-  /// error is shown as the device's reason, and a reply that never arrived is
-  /// a retryable catalogue error. Listing is deliberately not in the
-  /// disconnect rule the start/stop transitions follow, so one slow answer
-  /// does not cost the player a reconnect.
-  Future<void> _loadMirrorGames({bool force = false}) async {
+  /// Read the advertised catalogue and the active round before offering a
+  /// start or a seat. A missing session command is ordinary old firmware;
+  /// a failed or unreadable exchange is retryable, not proof of an idle board.
+  Future<void> _loadMirrorGames() async {
     final session = _connection.session;
     if (session == null || _mirrorLoading) return;
-    if (!force && _mirrorGameIds != null) return;
     final generation = ++_opGeneration;
     setState(() {
+      // A seat broadcast can supersede a pending Start or Join mid-calibration.
+      if (_motion != null) _discardMotion();
       _mirrorLoading = true;
       _mirrorListError = null;
     });
     try {
-      final ids = await session.listGames();
+      if (_mirrorGameIds == null) {
+        final advertised = await session.listGames();
+        if (!_opStillValid(session, generation)) return;
+        if (advertised == null) {
+          setState(() {
+            _mirrorUnsupported = true;
+            _mirrorLoading = false;
+          });
+          return;
+        }
+        // Keep catalogue order and ignore every unrecognised id, including
+        // games known to an older firmware but not supported by this app.
+        final ids =
+            kSupportedGameIds.where(advertised.contains).toList(growable: false);
+        _mirrorGameIds = ids;
+        if (_mirrorSelected == null && ids.isNotEmpty) {
+          _mirrorSelected =
+              ids.firstWhere((id) => id != 'probe', orElse: () => ids.first);
+        }
+      }
+      final info = await session.gameSession();
       if (!_opStillValid(session, generation)) return;
       setState(() {
         _mirrorLoading = false;
-        if (ids == null) {
-          _mirrorUnsupported = true;
-          _mirrorGameIds = null;
-        } else {
-          _mirrorUnsupported = false;
-          _mirrorGameIds = ids;
-          // A mirror that no longer lists the selected game (or lists it in
-          // another place) falls back to its first one.
-          if (_mirrorSelected == null || !ids.contains(_mirrorSelected)) {
-            _mirrorSelected = null;
-          }
-        }
+        _mirrorSession = info;
       });
-      // The catalogue and the round are separate questions, and the answer to
-      // the second decides whether the setup view is a picker or a join
-      // block. Asked here so the view is right on the first build, and never
-      // fatal: a device that does not know the command answers `unknown
-      // command`, which leaves the screen exactly as it was before.
-      unawaited(_refreshMirrorSession(session));
-      // The mirror's own campaign progress is asked for with the catalogue:
-      // the picker has to know which courses the device can start before it
-      // offers one, and a device that does not answer keeps the single-course
-      // view it had before.
-      unawaited(_refreshMirrorProgress(session));
-    } on BlePushException catch (e) {
-      // The device answered and refused: show its reason and offer a retry.
+    } on BlePushException {
+      // No verified game here: do not display arbitrary IDs in a wire refusal.
       if (!_opStillValid(session, generation)) return;
-      _setListError(e.message);
+      _setListError('the mirror refused the request');
     } on TimeoutException {
       if (!_opStillValid(session, generation)) return;
       _setListError('the mirror did not answer');
@@ -2396,13 +1981,6 @@ class _GameScreenState extends State<GameScreen>
       _setListError(e is FormatException
           ? 'the mirror sent an unexpected reply'
           : 'the game list could not be requested');
-    } finally {
-      // A superseded load must not leave the setup view spinning forever.
-      if (mounted &&
-          _mirrorLoading &&
-          identical(_connection.session, session)) {
-        setState(() => _mirrorLoading = false);
-      }
     }
   }
 
@@ -2412,14 +1990,6 @@ class _GameScreenState extends State<GameScreen>
       _mirrorLoading = false;
       _mirrorListError = reason;
     });
-  }
-
-  /// Watch this session's status lines. Subscribed *before* the start command
-  /// is written so a terminal or paused notification that lands while the
-  /// start is still awaiting its reply is never missed.
-  void _attachStatusListener(BleSession session) {
-    _gameOverSub?.cancel();
-    _gameOverSub = session.statusLines.listen(_onMirrorStatus);
   }
 
   /// The mirror pushed a status line. Only a terminal notification for the
@@ -2438,26 +2008,6 @@ class _GameScreenState extends State<GameScreen>
     final seats = parseGamePlayers(line);
     if (seats != null) {
       _onMirrorPlayers(seats.seats, seats.need);
-      return;
-    }
-    // The device's own campaign progress: pushed when it changes and at the
-    // start of a Jumpman round. Nothing else on this screen may be gated on
-    // this phone's local progress, so this line is the only authority on which
-    // courses the mirror can start.
-    final progress = parseGameProgress(line);
-    if (progress != null) {
-      _onMirrorProgress(progress);
-      return;
-    }
-    // The device earned a course and could not commit it to its own storage.
-    // Nothing on this phone can fix that, and the player has to know the
-    // unlock will not survive a power cycle.
-    if (line == _mirrorUnsavedLine) {
-      _showMessage(
-        'Could not save course progress on the mirror. '
-        'Keep it powered on and retry.',
-        dismissible: true,
-      );
       return;
     }
     if (line == 'game stopped') {
@@ -2484,11 +2034,19 @@ class _GameScreenState extends State<GameScreen>
   void _onMirrorStopped() {
     if (!mounted || _phase == _PlayPhase.stopping) return;
     if (_mirrorGameId == null && _mirrorGame == null) {
-      // A round this phone was only watching: it holds no seat to clear, so
-      // the session view is the only thing that has to go.
-      if (_mirrorSession != null) setState(() => _mirrorSession = null);
+      // The stop also supersedes a session reply still in flight. A list
+      // still being fetched has not asked about the round yet.
+      if (_mirrorSession != null || (_mirrorLoading && _mirrorGameIds != null)) {
+        _opGeneration++;
+        setState(() {
+          if (_motion != null) _discardMotion();
+          _mirrorSession = null;
+          _mirrorLoading = false;
+        });
+      }
       return;
     }
+    _opGeneration++;
     setState(_clearMirrorPlay);
     _showMessage('The round was stopped on the other phone.');
   }
@@ -2508,35 +2066,13 @@ class _GameScreenState extends State<GameScreen>
     _startMirrorSources();
   }
 
-  /// Ask the mirror what round it is running and record the answer. Never
-  /// fatal: an older firmware answers `unknown command`, a link that went away
-  /// throws, and both leave the screen with no session rather than a broken
-  /// one. The reply is applied only while it is still this screen's link.
-  Future<void> _refreshMirrorSession(BleSession session) async {
-    // The round on screen is not what the device reports as "a session this
-    // phone is in" while a start is in flight, so the ask is skipped then.
-    MirrorSessionInfo? info;
-    try {
-      info = await session.gameSession();
-    } catch (_) {
-      info = null;
-    }
-    if (!mounted || !identical(_connection.session, session)) return;
-    setState(() {
-      _mirrorSession = info;
-      // The round the device reports is the authority on how many seats it
-      // holds: a start or a join this screen did not perform still lands.
-      if (info != null && info.id == _mirrorGameId && info.me != 0) {
-        _playerId = info.me;
-        _mirrorNeed = info.need;
-      }
-    });
-  }
-
-  /// A `game players <seats> <need>` push: the round's seat count changed.
-  /// The id, the state and this phone's own seat are not part of that push, so
-  /// they come from what the screen already knows.
+  /// A seat-count broadcast has no game id. A phone already controlling the
+  /// round updates its seats; an observer must learn which round they are for.
   void _onMirrorPlayers(int seats, int need) {
+    if (_phase == _PlayPhase.idle) {
+      if (_mirrorGameIds != null) unawaited(_loadMirrorGames());
+      return;
+    }
     final previous = _mirrorSession;
     final started =
         _phase == _PlayPhase.waiting && _playerId != 0 && seats >= need;
@@ -2622,233 +2158,119 @@ class _GameScreenState extends State<GameScreen>
     });
   }
 
-  /// Start [requestedId] on the mirror. The id is captured by the caller (the
-  /// terminal screen, Restart, and the diagnostic button all pass the id of
-  /// the round they belong to); a fresh Start uses the picker's selection.
-  ///
-  /// [players] overrides the mode the screen is in, which is how "Play solo
-  /// instead" starts the one seat it needs without changing what the mode row
-  /// says for the next round.
-  ///
-  /// [course] overrides the course a fresh campaign round would ask for, which
-  /// is how Restart replays the course the round on screen was started at. Null
-  /// means the picker's choice, capped by what the mirror itself has unlocked.
-  ///
-  /// Nothing starts until the diagnostics sheet is closed and, in motion mode,
-  /// until neutral has been established: a round nothing can steer is worse
-  /// than a refused start.
-  Future<void> _startMirrorGame({String? id, int? players, int? course}) async {
+  /// A join is offered only for the observed, advertised game, and Start
+  /// only for an idle mirror. Check again after motion calibration: a seat
+  /// offer or selection can disappear while the player holds the phone still.
+  bool _canBeginMirrorRound(String id, {required bool join}) {
+    if (_phase != _PlayPhase.idle ||
+        _mirrorLoading ||
+        _mirrorListError != null ||
+        !_mirrorOffers(id)) {
+      return false;
+    }
+    final round = _mirrorSession;
+    if (!join) return round?.id == null;
+    return round != null &&
+        round.id == id &&
+        (round.me > 0 || (round.state != 'over' && round.seats < round.need));
+  }
+
+  /// Start the requested game, or take a seat in that exact game. A wire
+  /// join has no id argument, so neither its acknowledgment nor the seat
+  /// report that follows may supply controls for a replacement round.
+  Future<void> _beginMirrorRound(String id,
+      {bool join = false, int? players}) async {
     final session = _connection.session;
-    if (session == null || _mirrorBusy) return;
-    final gameId = id ?? _mirrorPlayableSelection;
-    if (gameId == null) return;
-    final preparingGeneration = _opGeneration;
+    if (session == null || !_canBeginMirrorRound(id, join: join)) return;
+    final preparing = _opGeneration;
     await _closeDiagnostics();
-    if (!_opStillValid(session, preparingGeneration) || _mirrorBusy) return;
+    if (!_opStillValid(session, preparing) ||
+        !_canBeginMirrorRound(id, join: join)) {
+      return;
+    }
     if (!await _motionAllowsPlay()) return;
-    if (!_opStillValid(session, preparingGeneration) || _mirrorBusy) return;
+    if (!_opStillValid(session, preparing) ||
+        !_canBeginMirrorRound(id, join: join)) {
+      return;
+    }
     final generation = ++_opGeneration;
-    // Decided before the command goes out, so the phase below and the count
-    // the device was asked for are the same decision.
-    final seats = players ?? _mirrorStartPlayers;
-    // Which course the round runs is decided the same way and travels on the
-    // same command: the picker's choice unless the caller named one. Null for
-    // anything but the mirror's campaign, which is what leaves the device on
-    // its own default course.
-    final startCourse = course ?? _mirrorStartCourse(gameId);
+    final seats = players ??
+        (_playerMode == _PlayerMode.two && _mirrorTakesTwo(id) ? 2 : 1);
     _releaseMirrorInput();
     setState(() {
       _phase = _PlayPhase.starting;
-      _mirrorGameId = gameId;
-      _mirrorRoundCourse = startCourse;
-      _mirrorGame = null;
+      _mirrorGameId = id;
       _pendingOver = false;
       _pendingPaused = false;
       _pendingInterruption = false;
       _pendingInterruptionAutomatic = true;
-      // Diagnostics must never inherit the previous session's numbers.
       _latency = null;
       _roundTripMs = 0;
       _ticks = 0;
     });
-    _attachStatusListener(session);
     final MirrorGame game;
     try {
-      game =
-          await session.startGame(gameId, players: seats, course: startCourse);
-    } on BlePushException catch (e) {
-      // A named rejection: the device is alive and the round never started,
-      // so the acknowledged state stays as it was.
+      game = join
+          ? await session.joinGame()
+          : await session.startGame(id, players: seats);
+    } on BlePushException {
       if (!_opStillValid(session, generation)) return;
       setState(() {
         _phase = _PlayPhase.idle;
         _mirrorGameId = null;
-        _mirrorRoundCourse = null;
-        _pendingInterruption = false;
-        _pendingPaused = false;
-        _pendingOver = false;
       });
-      _showMessage('Could not start the game: ${e.message}');
-      return;
-    } on TimeoutException {
-      if (!_opStillValid(session, generation)) return;
-      await _loseConnection();
-      return;
-    } on FormatException {
-      // A malformed successful reply means the remote state is unknown.
-      if (!_opStillValid(session, generation)) return;
-      await _loseConnection();
+      _showMessage(join
+          ? 'Could not join the round. Check the available seats.'
+          : 'Could not start the game. Check the mirror’s current round.');
+      unawaited(_loadMirrorGames());
       return;
     } catch (_) {
-      if (!_opStillValid(session, generation)) return;
-      await _loseConnection();
+      if (_opStillValid(session, generation)) await _loseConnection();
       return;
     }
     if (!_opStillValid(session, generation)) return;
-    final interrupted = _pendingInterruption;
-    setState(() {
-      _mirrorGame = game;
-      // The starter is player 1: the device seats the asking link at the
-      // lowest free player id, and a fresh round has none taken.
-      _playerId = 1;
-      _mirrorNeed = seats;
-      _mirrorSession = MirrorSessionInfo(
-        id: gameId,
-        seats: 1,
-        need: seats,
-        state: seats > 1 ? 'waiting' : 'playing',
-        me: 1,
-      );
-      // Sources from the round this replaces must not hold anything in the
-      // new one: a key that was down when Start was tapped is not a press.
-      _releaseAllInput();
-      _held = List<int>.filled(game.controls.length, 0);
-      // A two-phone round does not run until its second seat is filled, so
-      // the screen waits instead of playing into a round that is on hold.
-      _phase = seats > 1
-          ? _PlayPhase.waiting
-          : (_pendingOver
-              ? _PlayPhase.over
-              : (_pendingPaused ? _PlayPhase.paused : _PlayPhase.playing));
-      _pendingOver = false;
-      _pendingPaused = false;
-      _pendingInterruption = false;
-    });
-    // The slots the round declares are resolved from its own controls, so the
-    // first frame of a motion round carries idle axes rather than zeroes.
-    _recomputeHeld();
-    // The mirror only says what a game declares once it has started, so this
-    // is the first moment the app can tell whether tilt can steer it. Firmware
-    // from before positional motion declares no accelerometer axis: the round
-    // is left on the pads with the reason on screen, rather than looking
-    // steered while nothing moves.
-    if (_inputMode == _InputMode.motion && !_tiltDrivesAxes) {
-      _discardMotion();
-      setState(() => _inputMode = _InputMode.manual);
-      _showMessage("This mirror's firmware does not support tilt control; "
-          'update the firmware to play with motion');
-    }
-    // The round exists now; keys belong to the pad rather than to whatever
-    // button started it.
-    _gameplayFocus.requestFocus();
-    // Whatever the device's own view of the round is, it is worth recording:
-    // this is where a resumed seat count after a dropout comes from.
-    unawaited(_refreshMirrorSession(session));
-    if (_phase == _PlayPhase.waiting) {
-      // The device is holding the round until the second phone joins. There
-      // is nothing to drive yet: no heartbeat goes out until it starts.
-      return;
-    }
-    if (_phase != _PlayPhase.playing) {
-      // The round is already over or paused: no heartbeat, no motion.
-      _releaseMirrorInput();
-      return;
-    }
-    if (interrupted) {
-      // The app left the foreground, or the play surface lost focus, while
-      // the start was in flight. Pause immediately - without a single frame
-      // of unattended play - and with the interruption path's rules.
-      unawaited(_pauseMirrorGame(automatic: _pendingInterruptionAutomatic));
-      return;
-    }
-    _startMirrorSources();
-  }
-
-  /// Join the round the mirror is already running, taking the free seat.
-  ///
-  /// `game join` is idempotent on the device, so this is also how a phone that
-  /// lost its link rejoins the round it was in. The seat number and the
-  /// round's own state come from the `game session` the join is followed by,
-  /// so this lands in waiting, playing, paused or over without guessing.
-  Future<void> _joinMirrorGame() async {
-    final session = _connection.session;
-    if (session == null || _mirrorBusy) return;
-    final preparingGeneration = _opGeneration;
-    await _closeDiagnostics();
-    if (!_opStillValid(session, preparingGeneration) || _mirrorBusy) return;
-    if (!await _motionAllowsPlay()) return;
-    if (!_opStillValid(session, preparingGeneration) || _mirrorBusy) return;
-    final generation = ++_opGeneration;
-    _releaseMirrorInput();
-    setState(() {
-      _phase = _PlayPhase.starting;
-      _mirrorGame = null;
-      _pendingOver = false;
-      _pendingPaused = false;
-      _pendingInterruption = false;
-      _pendingInterruptionAutomatic = true;
-      _latency = null;
-      _roundTripMs = 0;
-      _ticks = 0;
-    });
-    _attachStatusListener(session);
-    final MirrorGame game;
-    try {
-      game = await session.joinGame();
-    } on BlePushException catch (e) {
-      // The device answered and refused: the round never became this phone's,
-      // so the acknowledged state stays as it was.
-      if (!_opStillValid(session, generation)) return;
-      setState(() => _phase = _PlayPhase.idle);
-      _showMessage('Could not join the game: ${e.message}');
-      return;
-    } on TimeoutException {
-      if (!_opStillValid(session, generation)) return;
-      await _loseConnection();
-      return;
-    } on FormatException {
-      if (!_opStillValid(session, generation)) return;
-      await _loseConnection();
-      return;
-    } catch (_) {
-      if (!_opStillValid(session, generation)) return;
+    if (game.id != id) {
       await _loseConnection();
       return;
     }
-    MirrorSessionInfo? info;
+    final MirrorSessionInfo? info;
     try {
       info = await session.gameSession();
     } catch (_) {
-      // The seat is taken either way; without the round's own state the only
-      // honest reading of a successful join is that it is running.
-      info = null;
+      if (_opStillValid(session, generation)) await _loseConnection();
+      return;
     }
     if (!_opStillValid(session, generation)) return;
+    // Older mirrors may acknowledge a Start without supporting sessions.
+    // A Join, however, must correspond to a real seat in the observed round.
+    if ((info == null && join) ||
+        (info != null && (info.id != id || info.me == 0))) {
+      await _loseConnection();
+      return;
+    }
     final interrupted = _pendingInterruption;
+    final reported = info ??
+        MirrorSessionInfo(
+          id: id,
+          seats: 1,
+          need: seats,
+          state: seats > 1 ? 'waiting' : 'playing',
+          me: 1,
+        );
     setState(() {
       _mirrorGame = game;
-      _playerId = info?.me ?? 0;
-      _mirrorNeed = info?.need ?? 1;
-      _mirrorSession = info;
-      // Sources from whatever was on screen must hold nothing in this round.
+      _playerId = reported.me;
+      _mirrorNeed = reported.need;
+      _mirrorSession = reported;
       _releaseAllInput();
       _held = List<int>.filled(game.controls.length, 0);
-      _phase = switch (info?.state) {
-        'waiting' => _PlayPhase.waiting,
-        'paused' => _PlayPhase.paused,
-        'over' => _PlayPhase.over,
-        _ => _PlayPhase.playing,
-      };
+      _phase = _pendingOver || reported.state == 'over'
+          ? _PlayPhase.over
+          : _pendingPaused || reported.state == 'paused'
+              ? _PlayPhase.paused
+              : reported.state == 'waiting'
+                  ? _PlayPhase.waiting
+                  : _PlayPhase.playing;
       _pendingOver = false;
       _pendingPaused = false;
       _pendingInterruption = false;
@@ -2861,12 +2283,8 @@ class _GameScreenState extends State<GameScreen>
           'update the firmware to play with motion');
     }
     _gameplayFocus.requestFocus();
-    if (_phase == _PlayPhase.waiting) {
-      // A seat in a round that is still short of one: no heartbeat yet.
-      return;
-    }
+    if (_phase == _PlayPhase.waiting) return;
     if (_phase != _PlayPhase.playing) {
-      // Already over or paused: nothing to drive.
       _releaseMirrorInput();
       return;
     }
@@ -2889,7 +2307,7 @@ class _GameScreenState extends State<GameScreen>
     if (!stopped || !_opStillValid(session, generation)) return;
     if (_phase != _PlayPhase.idle) return;
     if (!identical(_connection.session, session)) return;
-    await _startMirrorGame(id: id, players: 1);
+    await _beginMirrorRound(id, players: 1);
   }
 
   /// Stop the mirror's game. The local round is cleared only once the device
@@ -2898,7 +2316,7 @@ class _GameScreenState extends State<GameScreen>
   ///
   /// Returns true when the device acknowledged the stop (the screen is back
   /// at its setup view).
-  Future<bool> _stopMirrorGame() async {
+  Future<bool> _stopMirrorGame({String? observedId}) async {
     final session = _connection.session;
     if (session == null) {
       if (mounted) setState(_clearMirrorPlay);
@@ -2907,12 +2325,20 @@ class _GameScreenState extends State<GameScreen>
     if (_mirrorBusy) return false;
     // Nothing to stop: the device answers "game error no game", and the
     // screen must not sit in `stopping` over a round that never existed.
-    if (_mirrorGame == null && _mirrorGameId == null) return true;
+    if (observedId != null) {
+      // Only an explicit Stop may end a round this screen is not driving.
+      if (_mirrorSession?.id != observedId || _mirrorOffers(observedId)) {
+        return false;
+      }
+    } else if (_mirrorGame == null && _mirrorGameId == null) {
+      return true;
+    }
     final preparingGeneration = _opGeneration;
     await _closeDiagnostics();
     if (!_opStillValid(session, preparingGeneration) || _mirrorBusy) {
       return false;
     }
+    if (observedId != null && _mirrorSession?.id != observedId) return false;
     final generation = ++_opGeneration;
     final previous = _phase;
     setState(() => _phase = _PlayPhase.stopping);
@@ -2924,7 +2350,9 @@ class _GameScreenState extends State<GameScreen>
       // show why.
       if (!_opStillValid(session, generation)) return false;
       setState(() => _phase = previous);
-      _showMessage('Could not stop the game: ${e.message}');
+      _showMessage(observedId == null
+          ? 'Could not stop the game: ${e.message}'
+          : 'The mirror could not stop this game.');
       return false;
     } on TimeoutException {
       if (!_opStillValid(session, generation)) return false;
@@ -3155,9 +2583,7 @@ class _GameScreenState extends State<GameScreen>
     // acknowledged.
     if (_phase != _PlayPhase.idle) return;
     if (!identical(_connection.session, session)) return;
-    // The course this phone asked for is replayed as it was: Play again is the
-    // same round again, and the newly unlocked course is waiting in the picker.
-    await _startMirrorGame(id: id, course: _mirrorRoundCourse);
+    await _beginMirrorRound(id);
   }
 
   /// Whether a round that is about to start may run with the current
@@ -3190,12 +2616,16 @@ class _GameScreenState extends State<GameScreen>
   /// by the screen, so the question is asked once for all of them.
   Future<bool> _calibrateMotion() async {
     if (_motionPhase == _MotionPhase.calibrating) return false;
-    if (!await _tilt.present()) {
-      if (!mounted) return false;
+    final session = _connection.session;
+    final generation = _opGeneration;
+    final present = await _tilt.present();
+    if (!_opStillValidSession(session) || generation != _opGeneration) {
+      return false;
+    }
+    if (!present) {
       _failMotion();
       return false;
     }
-    if (!mounted) return false;
     // The await above is the one place another action can land first: a mode
     // change, or a round that went away while the sensor was being asked.
     if (_inputMode != _InputMode.motion) return false;
@@ -3208,8 +2638,6 @@ class _GameScreenState extends State<GameScreen>
     _attachMotion();
     _restartCalibrationWatchdog(_motionGeneration);
     _restartStillTimer();
-    final session = _connection.session;
-    final generation = _opGeneration;
     final motionGeneration = _motionGeneration;
     final ok = await request.future;
     if (!_opStillValidSession(session) ||
@@ -3436,24 +2864,12 @@ class _GameScreenState extends State<GameScreen>
     });
   }
 
-  /// The id of the round the pads and the keyboard are driving: the mirror's
-  /// game while the mirror runs it, otherwise the local engine's.
-  String? get _runningGameId =>
-      _isControllerMode ? _mirrorGame?.id : _localGame?.id;
-
   /// The controls of the local round on screen, or of the game the picker has
   /// selected while nothing is running: the catalogue states a game's controls
   /// before its session exists, so motion can be refused for a game that
   /// declares no accelerometer axis without opening one.
-  Iterable<GameControl> get _localCatalogueControls {
-    final round = _localGame;
-    if (round != null) return round.controls;
-    final playable = _playableGames;
-    if (playable.isEmpty || _gameIndex >= playable.length) {
-      return const <GameControl>[];
-    }
-    return playable[_gameIndex].controls;
-  }
+  Iterable<GameControl> get _localCatalogueControls =>
+      (_localGame ?? _localSelection)?.controls ?? const <GameControl>[];
 
   /// The tilt axes of the round on screen, by wire label. The mirror's
   /// controls and the local catalogue's are separate types - one comes off the
@@ -3501,11 +2917,6 @@ class _GameScreenState extends State<GameScreen>
     return 'This game does not take tilt.';
   }
 
-  /// The human name of [wire] in [id], or null when the control is drawn under
-  /// its own declared label.
-  String? _aliasFor(String? id, String wire) =>
-      id == null ? null : _gameCopy[id]?.aliases[wire];
-
   /// Set one of the round's tilt axes, by wire label, to a position in
   /// -32767..32767 ([MotionControl.idle] when nobody is driving it). The
   /// control's own index is found on whichever path the round runs on, so a
@@ -3551,20 +2962,13 @@ class _GameScreenState extends State<GameScreen>
 
   /// Send the current full input state to the mirror immediately. Edges call
   /// this on every press/release so a quick tap is never sampled away.
-  ///
-  /// [releasedControl] sends that one control as up for this single write while
-  /// every other control keeps its held value; the held state itself is
-  /// untouched, so the next frame carries it again.
-  void _sendMirrorInput({int? releasedControl}) {
+  void _sendMirrorInput() {
     final session = _connection.session;
     if (session == null || _mirrorGame == null) return;
     // Only a live round takes input: a paused, finished, or transitioning
     // session must never be moved by a stray held pad.
     if (_phase != _PlayPhase.playing) return;
-    final values = releasedControl == null
-        ? _held
-        : (List<int>.of(_held)..[releasedControl] = 0);
-    unawaited(session.sendGameInput(values));
+    unawaited(session.sendGameInput(_held));
   }
 
   // ------------------------------------------------- display & diagnostics
@@ -3652,10 +3056,11 @@ class _GameScreenState extends State<GameScreen>
   }
 
   Widget _buildDiagnosticsSheet() {
+    final controller = widget.controller;
     return AnimatedBuilder(
       // The controller carries the shared veneer/LED settings; the revision
       // carries the numbers this screen polls.
-      animation: Listenable.merge(<Listenable>[_c, _diagRevision]),
+      animation: Listenable.merge(<Listenable?>[controller, _diagRevision]),
       builder: (context, _) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
         child: Column(
@@ -3700,32 +3105,31 @@ class _GameScreenState extends State<GameScreen>
               _diagnosticsRow('Link', _latencyRowValue())
             else
               _diagnosticsRow('Link', 'not connected'),
-            const Divider(),
-            Row(
-              children: <Widget>[
-                const Text('veneer', style: TextStyle(fontSize: 12)),
-                Expanded(
-                  child: Slider(
-                    value: _c.veneer,
-                    min: 0,
-                    max: 100,
-                    onChanged: (v) => _c.veneer = v,
+            if (controller != null) ...<Widget>[
+              const Divider(),
+              Row(
+                children: <Widget>[
+                  const Text('veneer', style: TextStyle(fontSize: 12)),
+                  Expanded(
+                    child: Slider(
+                      value: controller.veneer,
+                      min: 0,
+                      max: 100,
+                      onChanged: (v) => controller.veneer = v,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            Row(
-              children: <Widget>[
-                const Text('LED', style: TextStyle(fontSize: 12)),
-                // A Switch rather than a SwitchListTile: the tile reserves its
-                // own width, which a larger system text size turns into a
-                // layout assertion.
-                Switch(
-                  value: _c.ledPixels,
-                  onChanged: (v) => _c.ledPixels = v,
-                ),
-              ],
-            ),
+                ],
+              ),
+              Row(
+                children: <Widget>[
+                  const Text('LED', style: TextStyle(fontSize: 12)),
+                  Switch(
+                    value: controller.ledPixels,
+                    onChanged: (v) => controller.ledPixels = v,
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -3781,8 +3185,8 @@ class _GameScreenState extends State<GameScreen>
 
   Widget _buildHelpSheet() {
     final id = _copyGameId;
-    final name = id == null ? 'This build has no games' : _gameLabel(id);
-    final goal = id == null ? null : _goalFor(id);
+    final name = id == null ? 'No game selected' : _gameLabel(id);
+    final goal = _gameCopy[id]?.goal;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
       child: Column(
@@ -3849,14 +3253,14 @@ class _GameScreenState extends State<GameScreen>
             runSpacing: 2,
             children: <Widget>[
               for (final wire in labels)
-                Text(_controlLabel(id, wire),
+                Text(_controlLabel(wire),
                     style: const TextStyle(fontSize: 13)),
             ],
           )
         else
           for (final wire in labels)
             Text(
-              _controlLabel(id, wire),
+              _controlLabel(wire),
               style: const TextStyle(fontSize: 13),
             ),
       ],
@@ -3865,61 +3269,37 @@ class _GameScreenState extends State<GameScreen>
 
   /// One control as the copy lists it: the human name, the keys that reach it,
   /// or "tilt" for an axis that has no key.
-  String _controlLabel(String id, String wire) {
-    final name = _aliasFor(id, wire) ?? wire;
+  String _controlLabel(String wire) {
     final hint = _keyHints[wire];
-    if (hint != null) return '$name  -  $hint';
-    return _tiltLabels.contains(wire) ? '$name  -  tilt' : name;
+    if (hint != null) return '$wire  -  $hint';
+    return _tiltLabels.contains(wire) ? '$wire  -  tilt' : wire;
   }
 
-  /// The goal sentence as a widget, or nothing at all when this build has no
-  /// copy for the game. A mirror game with an unknown id keeps its raw name
-  /// and gets no invented instructions.
-  List<Widget>? _goalWidget(String? goal) => goal == null
-      ? null
-      : <Widget>[
-          Text(
-            goal,
-            key: const ValueKey<String>('game-goal'),
-            style: const TextStyle(fontSize: 14),
-          ),
-        ];
-
   /// The controls to describe on screen: the running round's own when there is
-  /// one, the local catalogue's for the selected game otherwise. A mirror game
-  /// this build does not compile has no controls to name until it runs.
+  /// one, the local catalogue's for the selected game otherwise. Without a
+  /// local renderer the mirror supplies its controls in the start/join reply.
   List<String> _copyControlLabels(String id) {
     final mirror = _mirrorGame;
     if (_isControllerMode && mirror != null && mirror.id == id) {
       return <String>[for (final c in mirror.controls) c.label];
     }
-    for (final game in _games) {
-      if (game.id == id) {
-        return <String>[for (final c in game.controls) c.label];
-      }
-    }
-    return const <String>[];
+    return <String>[
+      for (final c in _games[id]?.controls ?? const <GameControl>[]) c.label,
+    ];
   }
 
   /// The game the copy on screen describes: the round that is on screen when
   /// one is, otherwise whatever the picker currently selects.
   String? get _copyGameId {
-    if (_isControllerMode) return _mirrorGame?.id ?? _mirrorPlayableSelection;
-    final local = _localGame;
-    if (local != null) return local.id;
-    final playable = _playableGames;
-    if (playable.isEmpty) return null;
-    return playable[_gameIndex < playable.length ? _gameIndex : 0].id;
+    if (_isControllerMode) {
+      if (_mirrorLoading || _mirrorListError != null) return null;
+      final id = _mirrorGameId ?? _mirrorSession?.id ?? _mirrorPlayableSelection;
+      return _mirrorOffers(id) ? id : null;
+    }
+    return (_localGame ?? _localSelection)?.id;
   }
 
-  /// Display name for a game id: the local simulation's name when the app
-  /// knows the id, otherwise the raw id.
-  String _gameLabel(String id) {
-    for (final g in _games) {
-      if (g.id == id) return g.name;
-    }
-    return id;
-  }
+  String _gameLabel(String id) => _gameCopy[id]!.name;
 
   void _onTick(Duration elapsed) {
     final mirrorGame = _mirrorGame;
@@ -3975,12 +3355,6 @@ class _GameScreenState extends State<GameScreen>
       _releaseAllInput();
     }
 
-    // A campaign course is earned the moment its flag is reached, which the
-    // runtime reports through the session's own ceiling: read after every step
-    // so the unlock is remembered at once, and the store is written only when
-    // the number has actually risen.
-    if (_jumpmanRoundCourse != null) _syncLocalCampaign(engine);
-
     // The simulation keeps its cadence whether or not the decoder is busy;
     // only the copy-and-decode is skipped, so a slow decode costs the round
     // no time and the skipped frames cost it no allocation.
@@ -4022,14 +3396,11 @@ class _GameScreenState extends State<GameScreen>
       return KeyEventResult.handled;
     }
 
-    // Space fires the round's one action control while it is live - Shoot where
-    // the game declares one, otherwise Jump - and starts or replays a round
-    // only when nothing is on screen. Space never restarts a round that is
-    // being played, and its key repeat is not a new press.
+    // Space fires Shoot if declared; otherwise it starts or replays a round
+    // only while idle or terminal. A repeat is not a fresh press.
     if (event.logicalKey == LogicalKeyboardKey.space) {
       const key = _KeySource(LogicalKeyboardKey.space);
-      final action =
-          _controlIndexForLabel('Shoot') ?? _controlIndexForLabel('Jump');
+      final action = _indexOfWire('Shoot');
       if (action != null && _phase == _PlayPhase.playing) {
         if (down) _pressControl(action, key);
         if (up) _releaseControl(action, key);
@@ -4042,9 +3413,7 @@ class _GameScreenState extends State<GameScreen>
 
     // Direction keys map to the round's controls by label, so rally (Up/Down)
     // and snake (Up/Down/Left/Right) share one handler and a game that
-    // reorders its controls keeps working - locally and on the mirror. In
-    // Tetris the same keys drive Rotate and Soft drop, because those pads
-    // carry the declared labels Up and Down.
+    // reorders its controls keeps working - locally and on the mirror.
     final control = _controlIndexFor(event.logicalKey);
     if (control != null) {
       final source = _KeySource(event.logicalKey);
@@ -4065,8 +3434,8 @@ class _GameScreenState extends State<GameScreen>
         unawaited(_restartMirrorGame());
         return;
       }
-      if (_mirrorGame != null || _mirrorGameId != null) return;
-      unawaited(_startMirrorGame());
+      final id = _mirrorPlayableSelection;
+      if (id != null) unawaited(_beginMirrorRound(id));
       return;
     }
     if (_phase == _PlayPhase.over) {
@@ -4080,10 +3449,6 @@ class _GameScreenState extends State<GameScreen>
   /// started, otherwise the picker's selection. Restart, Play again and Space
   /// all go through this, so none of them can quietly swap the round for
   /// another game.
-  ///
-  /// A campaign round is replayed at the course it was started at, not at
-  /// whatever the picker has moved on to: playing a course again is the same
-  /// course again, and the newly earned one is waiting in the picker.
   Future<void> _replayOrStartLocal() async {
     // A round replayed after the app was suspended has no neutral left: the
     // suspension discarded it, so a motion replay asks for it again first.
@@ -4091,7 +3456,7 @@ class _GameScreenState extends State<GameScreen>
     if (!mounted) return;
     final current = _localGame;
     if (current != null) {
-      _startLocalGame(current, course: _jumpmanRoundCourse);
+      _startLocalGame(current);
       return;
     }
     _startGame();
@@ -4126,7 +3491,7 @@ class _GameScreenState extends State<GameScreen>
               key: const ValueKey<String>('game-help'),
               icon: const Icon(Icons.help_outline),
               tooltip: 'Help',
-              onPressed: _openHelp,
+              onPressed: _copyGameId == null ? null : _openHelp,
             ),
             // Panel size, display settings, tick count and latency are a
             // sheet, closed by default: the play surface keeps its room for
@@ -4243,7 +3608,7 @@ class _GameScreenState extends State<GameScreen>
     // controller so a change repaints the frame instead of waiting for the
     // next tick to notice.
     return AnimatedBuilder(
-      animation: _c,
+      animation: _previewController,
       builder: (context, _) => _buildLocalPlay(),
     );
   }
@@ -4274,7 +3639,7 @@ class _GameScreenState extends State<GameScreen>
   /// instead of once per tile, which is what pushed the start action off the
   /// bottom of a phone screen.
   Widget _buildGameTiles(
-      List<String> ids, String? selected, ValueChanged<String> onSelected) {
+      Iterable<String> ids, String? selected, ValueChanged<String> onSelected) {
     return LayoutBuilder(builder: (context, constraints) {
       final columns =
           (constraints.maxWidth / _tileMinWidth).floor().clamp(1, 4);
@@ -4371,21 +3736,12 @@ class _GameScreenState extends State<GameScreen>
       height: width / 2,
       child: ColoredBox(
         color: Colors.black,
-        child: _gameCopy.containsKey(id)
-            ? Image.asset(
-                'assets/games/$id.png',
-                fit: BoxFit.contain,
-                filterQuality: FilterQuality.none,
-                semanticLabel: '${_gameLabel(id)} screenshot',
-              )
-            : Center(
-                child: Icon(
-                  Icons.image_not_supported_outlined,
-                  size: 14,
-                  color: Colors.white54,
-                  semanticLabel: '${_gameLabel(id)} screenshot unavailable',
-                ),
-              ),
+        child: Image.asset(
+          'assets/games/$id.png',
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.none,
+          semanticLabel: '${_gameLabel(id)} screenshot',
+        ),
       ),
     );
   }
@@ -4511,16 +3867,8 @@ class _GameScreenState extends State<GameScreen>
   }
 
   /// What the picker selected, stated once: the game's name, what it asks for,
-  /// and the controls that do it. A game this build does not know keeps its raw
-  /// name and gets no invented instructions.
-  ///
-  /// [campaign] is the selected game's campaign picker, where it has one: it
-  /// belongs with the other pre-start choices, in the part of the setup that
-  /// scrolls, because a phone held sideways has room for the picker and the
-  /// Start action and not for another pinned row.
-  Widget _buildSelectedDetails(
-      {required String? id, String? note, Widget? campaign}) {
-    if (id == null) return const SizedBox.shrink();
+  /// and the controls that do it.
+  Widget _buildSelectedDetails({required String id, String? note}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -4535,14 +3883,14 @@ class _GameScreenState extends State<GameScreen>
           Text(note, style: const TextStyle(fontSize: 12, color: Colors.grey)),
         ],
         const SizedBox(height: 4),
-        ...?_goalWidget(_goalFor(id)),
+        Text(
+          _gameCopy[id]!.goal,
+          key: const ValueKey<String>('game-goal'),
+          style: const TextStyle(fontSize: 14),
+        ),
         if (_copyControlLabels(id).isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),
           _buildControlSummary(id, keyName: 'game-controls', compact: true),
-        ],
-        if (campaign != null) ...<Widget>[
-          const SizedBox(height: 12),
-          campaign,
         ],
         const SizedBox(height: 12),
         _buildInputModePicker(verbose: true),
@@ -4553,16 +3901,9 @@ class _GameScreenState extends State<GameScreen>
   /// The one line under the start action: which surface steers the round. The
   /// same sentence on both setup paths, because the choice it describes is the
   /// same one; where the round is *shown* is stated once, above the picker.
-  String _setupHint(String? id) {
-    if (_inputMode == _InputMode.motion) {
-      return switch (id) {
-        'invaders' => 'Tilt steers; tap the play area to shoot.',
-        'tetris' => 'Tilt steers; Rotate on the left, Soft drop on the right.',
-        _ => 'Tilt steers; actions stay on the right.',
-      };
-    }
-    return 'Movement on the left, actions on the right.';
-  }
+  String get _setupHint => _inputMode == _InputMode.motion
+      ? 'Tilt steers; actions stay on the right.'
+      : 'Movement on the left, actions on the right.';
 
   /// The local setup view: pick a game, read what it asks for and which
   /// controls do it, choose how it is steered, then start. The picker and the
@@ -4570,14 +3911,7 @@ class _GameScreenState extends State<GameScreen>
   /// or large text never puts it out of reach. The display settings live in the
   /// Display & diagnostics sheet.
   Widget _buildLocalSetup() {
-    final playable = _playableGames;
-    final selected = playable.isEmpty
-        ? null
-        : playable[_gameIndex < playable.length ? _gameIndex : 0];
-    // The campaign adds one decision - which course, of the ones earned - and
-    // that decision is blocked until the ceiling has been read from the store.
-    final campaign = selected?.id == kJumpmanGameId;
-    final campaignReady = !campaign || _jumpmanLoaded;
+    final selected = _localSelection!;
     return _buildSetupView(
       // Where the game is shown: the panel painted right here, not the
       // mirror's hardware.
@@ -4598,34 +3932,24 @@ class _GameScreenState extends State<GameScreen>
             const SizedBox(height: 12),
           ],
           _buildGameTiles(
-            [for (final game in playable) game.id],
-            selected?.id,
+            _games.keys,
+            selected.id,
             (id) {
-              setState(() =>
-                  _gameIndex = playable.indexWhere((game) => game.id == id));
+              setState(() => _localSelection = _games[id]);
               _reclaimGameplayFocus();
             },
           ),
         ],
       ),
       details: _buildSelectedDetails(
-        id: selected?.id,
+        id: selected.id,
         // The one thing about the selection the tiles cannot say: this game
         // takes a second player, and it is the computer.
-        note: selected != null && selected.maxPlayers > 1
-            ? 'Solo vs computer'
-            : null,
-        // Which course the campaign round starts at, with the state of the
-        // progress store in the same place.
-        campaign: campaign ? _buildCampaignPicker() : null,
+        note: selected.maxPlayers > 1 ? 'Solo vs computer' : null,
       ),
       footer: _buildStartFooter(
-        campaignReady
-            ? _setupHint(selected?.id)
-            : (_jumpmanError ?? 'Loading campaign progress...'),
-        selected == null || _motionBusy || !campaignReady
-            ? null
-            : _startLocalFromSetup,
+        _setupHint,
+        _motionBusy ? null : _startLocalFromSetup,
       ),
     );
   }
@@ -4641,7 +3965,6 @@ class _GameScreenState extends State<GameScreen>
     if (failure != null) return _buildLocalFailure(failure);
     final game = _localGame;
     final terminal = _phase == _PlayPhase.over;
-    final campaignLines = _buildLocalCampaignLines();
     return Column(
       children: <Widget>[
         Padding(
@@ -4670,11 +3993,6 @@ class _GameScreenState extends State<GameScreen>
             ],
           ),
         ),
-        // The campaign's own lines: which course the round is on - it follows
-        // the runtime as the campaign hands the run over - and what this round
-        // has unlocked, which happens mid-round rather than at its end. Restart
-        // starts over on the course named here.
-        if (campaignLines != null) campaignLines,
         // Motion mode draws no movement pad - a pad under a thumb that is not
         // steering would fight the tilt - but the panel stays on screen, which
         // is where the probe's dot shows what the phone is doing.
@@ -4707,34 +4025,6 @@ class _GameScreenState extends State<GameScreen>
             ),
           ),
       ],
-    );
-  }
-
-  /// The campaign lines a local campaign round carries, or null for every other
-  /// round: the course it is on, the course it has just unlocked, and any
-  /// failure to read or save the progress behind either. Kept together so the
-  /// three can never disagree about what is on screen.
-  Widget? _buildLocalCampaignLines() {
-    final course = _jumpmanRoundCourse;
-    if (course == null) return null;
-    final earned = _buildCourseEarned(_jumpmanEarnedCourse);
-    final error = _jumpmanError;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 2, 12, 0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          _buildCourseLine(course: course, keyName: 'course-active'),
-          if (earned != null) earned,
-          if (error != null)
-            Text(
-              error,
-              key: const ValueKey<String>('campaign-status'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Colors.red),
-            ),
-        ],
-      ),
     );
   }
 
@@ -4804,14 +4094,13 @@ class _GameScreenState extends State<GameScreen>
       return _transitionView('Starting $label...');
     }
 
-    final game = _mirrorGame;
-    if (game == null) return _buildMirrorSetup();
-
     if (_phase == _PlayPhase.stopping) {
       // The round is still the mirror's until it acknowledges the stop, but
       // the controls are dead while the command is in flight.
       return _transitionView('Stopping the game...');
     }
+    final game = _mirrorGame;
+    if (game == null) return _buildMirrorSetup();
 
     if (_phase == _PlayPhase.pausing) {
       return _transitionView('Pausing the game...');
@@ -4864,8 +4153,8 @@ class _GameScreenState extends State<GameScreen>
     return _buildMirrorPlaying(game);
   }
 
-  /// The live mirror round: the campaign's course line and the seat this phone
-  /// holds, when there is more than one, above the same play surface a solo
+  /// The live mirror round: the seat this phone holds, when there is more
+  /// than one, above the same play surface a solo
   /// round uses. The header is the only thing a two-phone round adds here, and
   /// it is what tells the two players apart on a panel that shows both paddles
   /// at once.
@@ -4874,48 +4163,12 @@ class _GameScreenState extends State<GameScreen>
         ? _buildMotionGamepad()
         : _buildPlaySurface(preview: null);
     final header = _mirrorSeatHeader(game);
-    final campaignLines = _buildMirrorCampaignLines();
-    if (campaignLines == null) {
-      if (header == null) return surface;
-      return Column(
-        children: <Widget>[
-          header,
-          Expanded(child: surface),
-        ],
-      );
-    }
+    if (header == null) return surface;
     return Column(
       children: <Widget>[
-        campaignLines,
-        if (header != null) header,
+        header,
         Expanded(child: surface),
       ],
-    );
-  }
-
-  /// The campaign lines a mirror campaign round carries, or null for every
-  /// other round.
-  ///
-  /// The course is the device's own report when it has one - a round another
-  /// phone started, or one this screen joined, is named by the device rather
-  /// than by what this phone happened to ask for - and what the round unlocked
-  /// is the ceiling the device raised while this round was on screen.
-  Widget? _buildMirrorCampaignLines() {
-    final progress = _mirrorProgress;
-    final reported =
-        progress != null && progress.course > 0 ? progress.course : null;
-    final course = reported ?? _mirrorRoundCourse;
-    if (course == null) return null;
-    final earned = _buildCourseEarned(_mirrorEarnedCourse);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          _buildCourseLine(course: course, keyName: 'course-active'),
-          if (earned != null) earned,
-        ],
-      ),
     );
   }
 
@@ -5051,20 +4304,20 @@ class _GameScreenState extends State<GameScreen>
   /// unsupported firmware, and a retryable listing error are four different
   /// answers and must not all read "Loading games...".
   Widget _buildMirrorSetup() {
-    // A round the device is already running is not something the picker can
-    // offer to replace: starting one would be refused, and the only thing this
-    // screen can usefully do is take the free seat.
+    // Never display a cached seat or a start action during session discovery.
     final running = _mirrorSession;
-    if (running?.id != null) return _buildMirrorJoin(running!);
-
-    final ids = _mirrorGameIds;
     final error = _mirrorListError;
-    final playable = _mirrorPlayableIds;
-    // Whether the catalogue offers anything to start. A listing that failed
-    // offers the retry instead, exactly as it did before: the answer to a
-    // catalogue this screen could not read is to ask again, not to start a
-    // round off a list it cannot show.
-    final offer = error == null && playable.isNotEmpty;
+    if (!_mirrorLoading &&
+        error == null &&
+        running != null &&
+        running.id != null) {
+      return _mirrorOffers(running.id)
+          ? _buildMirrorJoin(running)
+          : _buildIncompatibleRound(running.id!);
+    }
+    final ids = _mirrorGameIds;
+    final selected =
+        _mirrorLoading || error != null ? null : _mirrorPlayableSelection;
 
     final Widget catalogue;
     if (error != null) {
@@ -5072,18 +4325,18 @@ class _GameScreenState extends State<GameScreen>
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Text(
-            "Could not list the mirror's games: $error",
+            "Could not load the mirror's games: $error",
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
           FilledButton.icon(
-            onPressed: () => _loadMirrorGames(force: true),
+            onPressed: _loadMirrorGames,
             icon: const Icon(Icons.refresh),
             label: const Text('Retry'),
           ),
         ],
       );
-    } else if (ids == null) {
+    } else if (_mirrorLoading || ids == null) {
       catalogue = const Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
@@ -5092,12 +4345,15 @@ class _GameScreenState extends State<GameScreen>
           Text('Loading games...'),
         ],
       );
-    } else if (playable.isEmpty) {
-      catalogue = const Text('No games on this mirror');
+    } else if (ids.isEmpty) {
+      catalogue = const Text(
+        'No compatible games on this mirror. '
+        'Update the mirror firmware in Settings to play.',
+      );
     } else {
       catalogue = _buildGameTiles(
-        playable,
-        _mirrorPlayableSelection ?? playable.first,
+        ids,
+        selected,
         (id) {
           setState(() => _mirrorSelected = id);
           _reclaimGameplayFocus();
@@ -5115,27 +4371,22 @@ class _GameScreenState extends State<GameScreen>
         style: Theme.of(context).textTheme.titleMedium,
       ),
       picker: catalogue,
-      // What the selected game asks for and which controls do it, before the
-      // round starts. A mirror game this build does not know keeps its raw
-      // name and gets no invented instructions.
-      details: offer
-          ? _buildSelectedDetails(
-              id: _copyGameId,
-              // The device's own campaign, where it has one to offer: what it
-              // has unlocked is the device's to say, and this screen says it
-              // where the other pre-start choices are.
-              campaign: _buildMirrorCampaignPicker(),
-            )
-          : null,
-      footer: offer
+      details: selected != null
+          ? _buildSelectedDetails(id: selected)
+          : ids != null && ids.isNotEmpty && !_mirrorLoading && error == null
+              ? const Text('Choose an available game on this mirror.')
+              : null,
+      footer: selected != null
           ? _buildStartFooter(
-              _setupHint(_copyGameId),
-              _mirrorBusy || _motionBusy ? null : () => _startMirrorGame(),
+              _setupHint,
+              _mirrorBusy || _motionBusy
+                  ? null
+                  : () => _beginMirrorRound(selected),
               // The mode row is a start decision, so it sits with the start
               // action. Drawn only where the catalogue knows the game takes a
               // second player: a chip that cannot do anything is worse than no
               // chip.
-              above: _mirrorTakesTwo(_copyGameId)
+              above: _mirrorTakesTwo(selected)
                   ? _buildPlayerModePicker()
                   : null,
             )
@@ -5143,53 +4394,29 @@ class _GameScreenState extends State<GameScreen>
     );
   }
 
-  /// The mirror's campaign picker, or null when this build has nothing to show
-  /// for the selected game: the courses the device has unlocked can be chosen,
-  /// a device that refuses to report them says so with a retry, and firmware
-  /// without a campaign gets no row at all - its own default course is what a
-  /// start sends.
-  Widget? _buildMirrorCampaignPicker() {
-    if (_copyGameId != kJumpmanGameId) return null;
-    final progress = _mirrorProgress;
-    if (progress != null) {
-      return _buildCourseChips(
-        unlocked: clampJumpmanCourse(progress.unlockedCourse),
-        selected: _mirrorCourse,
-        onSelected: (course) => setState(() {
-          _mirrorCourse = course;
-          _mirrorCourseChosen = true;
-        }),
-      );
-    }
-    if (_mirrorProgressError != null) return _buildMirrorProgressFailure();
-    return null;
-  }
-
-  /// The device would not say how far its own campaign has got. Said where the
-  /// course picker would be, with the one action that can help.
-  Widget _buildMirrorProgressFailure() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(
-          "Could not read the course progress on the mirror: "
-          '${_mirrorProgressError!}',
-          key: const ValueKey<String>('course-progress-error'),
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 12, color: Colors.red),
+  /// A legacy or unadvertised round can be stopped, not joined. Never use
+  /// its wire id as a title, an asset name or a source of controls.
+  Widget _buildIncompatibleRound(String id) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text(
+              'This app cannot control the game running on the mirror. '
+              'Stop it to choose another game, or update the mirror firmware in Settings.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () => unawaited(_stopMirrorGame(observedId: id)),
+              icon: const Icon(Icons.stop),
+              label: const Text('Stop game'),
+            ),
+          ],
         ),
-        const SizedBox(height: 6),
-        TextButton.icon(
-          key: const ValueKey<String>('course-progress-retry'),
-          onPressed: () {
-            final session = _connection.session;
-            if (session == null) return;
-            unawaited(_refreshMirrorProgress(session));
-          },
-          icon: const Icon(Icons.refresh, size: 18),
-          label: const Text('Retry'),
-        ),
-      ],
+      ),
     );
   }
 
@@ -5206,7 +4433,7 @@ class _GameScreenState extends State<GameScreen>
     final Widget? join;
     if (seated) {
       summary = 'This phone is in the round as player ${running.me}.';
-      join = _buildJoinButton('Rejoin the round');
+      join = _buildJoinButton(id, 'Rejoin the round');
     } else if (running.state == 'over') {
       // The round is over and its board stays on the panel: a seat in it can
       // never be played, so offering one would be a lie about the button.
@@ -5217,7 +4444,7 @@ class _GameScreenState extends State<GameScreen>
       join = null;
     } else if (open) {
       summary = '${running.seats} of ${running.need} players are in.';
-      join = _buildJoinButton('Join as Player ${running.seats + 1}');
+      join = _buildJoinButton(id, 'Join as Player ${running.seats + 1}');
     } else {
       summary = 'This round already has both players.';
       join = null;
@@ -5252,12 +4479,12 @@ class _GameScreenState extends State<GameScreen>
   /// The one button a join block offers. Disabled while a transition is in
   /// flight, exactly like Start: a second join into a round that is being
   /// taken would be answered by the device with a busy line.
-  Widget _buildJoinButton(String label) {
+  Widget _buildJoinButton(String id, String label) {
     return FilledButton.icon(
       key: const ValueKey<String>('join-round'),
       onPressed: _mirrorBusy || _motionBusy
           ? null
-          : () => unawaited(_joinMirrorGame()),
+          : () => unawaited(_beginMirrorRound(id, join: true)),
       icon: const Icon(Icons.login),
       label: Text(label),
     );
@@ -5291,155 +4518,6 @@ class _GameScreenState extends State<GameScreen>
   void _setPlayerMode(_PlayerMode mode) {
     if (_playerMode == mode) return;
     setState(() => _playerMode = mode);
-  }
-
-  /// One chip per campaign course, in play order, under the word that says what
-  /// they are. The courses the player has unlocked can be picked; a locked one
-  /// is listed but disabled, with the lock it carries, so what is still to come
-  /// is visible before it is earned. The chosen course is marked, and picking
-  /// another one is the whole of the replay-versus-progress decision - it is the
-  /// same row on both surfaces, because it is the same campaign.
-  Widget _buildCourseChips({
-    required int unlocked,
-    required int selected,
-    required ValueChanged<int> onSelected,
-  }) {
-    return Column(
-      key: const ValueKey<String>('course-picker'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        const Text(
-          'Course',
-          key: ValueKey<String>('course-label'),
-          style: TextStyle(fontSize: 12, color: Colors.grey),
-        ),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            for (int course = 1; course <= kJumpmanCourseCount; course++)
-              ChoiceChip(
-                key: ValueKey<String>('course-$course'),
-                // A locked course is disabled, not hidden: the player can see
-                // what beating the current one opens, and cannot start what
-                // they have not earned.
-                avatar: course > unlocked
-                    ? const Icon(Icons.lock_outline, size: 16)
-                    : null,
-                label: Text('$course ${jumpmanCourseName(course)}'),
-                tooltip: course > unlocked
-                    ? 'Beat course ${course - 1} to unlock'
-                    : null,
-                selected: course == selected,
-                onSelected:
-                    course > unlocked ? null : (_) => onSelected(course),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  /// The local campaign's course picker, with the state of the progress store
-  /// in the same place: still loading (no campaign round may start), a store
-  /// that could not be read (with the way to ask again), or the courses
-  /// themselves with any load or save failure said beside them.
-  Widget _buildCampaignPicker() {
-    final error = _jumpmanError;
-    if (!_jumpmanLoaded) {
-      return Column(
-        key: const ValueKey<String>('course-picker'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const Text(
-            'Course',
-            key: ValueKey<String>('course-label'),
-            style: TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            error ?? 'Loading campaign progress...',
-            key: const ValueKey<String>('campaign-status'),
-            style: TextStyle(
-              fontSize: 12,
-              color: error == null ? Colors.grey : Colors.red,
-            ),
-          ),
-          if (error != null)
-            TextButton.icon(
-              key: const ValueKey<String>('campaign-retry'),
-              onPressed: () => unawaited(_loadJumpmanProgress()),
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Retry'),
-            ),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        _buildCourseChips(
-          unlocked: _jumpmanUnlocked,
-          selected: _jumpmanCourse,
-          onSelected: (course) => setState(() {
-            _jumpmanCourse = course;
-            _jumpmanCourseChosen = true;
-          }),
-        ),
-        if (error != null) ...<Widget>[
-          const SizedBox(height: 6),
-          Text(
-            error,
-            key: const ValueKey<String>('campaign-status'),
-            style: const TextStyle(fontSize: 12, color: Colors.red),
-          ),
-          TextButton(
-            onPressed: () => unawaited(_flushJumpmanProgress()),
-            child: const Text('Retry saving progress'),
-          ),
-        ],
-      ],
-    );
-  }
-
-  /// The line a campaign round carries: which course it is on, named as the
-  /// campaign names it. [course] is the runtime's own course for a local round
-  /// and the device's for a mirror one, so the line follows a handover to the
-  /// next course instead of going stale on the one the round started at.
-  Widget _buildCourseLine({
-    required int course,
-    required String keyName,
-  }) {
-    final name = jumpmanCourseName(course) ?? 'Course $course';
-    return Text(
-      'Course $course · $name',
-      key: ValueKey<String>(keyName),
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 13, color: Colors.grey),
-    );
-  }
-
-  /// What the round on screen earned, or null when it earned nothing: the
-  /// course whose flag was reached while this round was up. The runtime raises
-  /// its ceiling at the flag rather than at the end of the run, so this appears
-  /// in the middle of a round that has just handed over to the next course -
-  /// which is exactly when the player has something to be told.
-  Widget? _buildCourseEarned(int? earned) {
-    if (earned == null) return null;
-    final name = jumpmanCourseName(earned) ?? 'Course $earned';
-    return Text(
-      'Course $earned $name unlocked',
-      key: const ValueKey<String>('course-earned'),
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        fontSize: 13,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-    );
   }
 
   /// The round is on the mirror but holding for its second phone: the panel
@@ -5651,8 +4729,8 @@ class _GameScreenState extends State<GameScreen>
 
   // --------------------------------------------------------- control surface
 
-  /// Shared local and mirror controls. Non-Tetris pads fill the available
-  /// height, with rectangular direction targets and a large action column.
+  /// Shared local and mirror controls fill the available height, with
+  /// rectangular direction targets and a large action column.
   ///
   /// A surface that cannot give every button its 48-pixel minimum is refused
   /// rather than clipped: nothing is clamped upward into an overflow, and
@@ -5669,12 +4747,11 @@ class _GameScreenState extends State<GameScreen>
       minimum: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final large = _runningGameId != 'tetris';
           final actions = specs.where((spec) => !spec.isDirection).toList();
           final previewWidth =
               preview == null ? 0.0 : constraints.maxWidth * .3;
           final readoutWidth =
-              actions.isEmpty && axes.isNotEmpty ? _maxPadSide : 0.0;
+              actions.isEmpty && axes.isNotEmpty ? _axisReadoutWidth : 0.0;
           final groups =
               (directions.isEmpty ? 0 : 1) + (actions.isEmpty ? 0 : 1);
           final groupWidth = (constraints.maxWidth -
@@ -5691,70 +4768,39 @@ class _GameScreenState extends State<GameScreen>
             (constraints.maxHeight - (vertical ? _padGap : 0)) /
                 (vertical ? 2 : 1),
           );
-          if (large) {
-            final actionHeight = (constraints.maxHeight -
-                    axes.length *
-                        (MediaQuery.textScalerOf(context).scale(32) + 16) -
-                    (actions.length - 1).clamp(0, actions.length) * _padGap) /
-                (actions.isEmpty ? 1 : actions.length);
-            if ((directions.isNotEmpty &&
-                    movementSize.shortestSide < _minPadSide) ||
-                (actions.isNotEmpty &&
-                    (groupWidth < _minPadSide || actionHeight < _minPadSide))) {
-              _noteInsufficientSpace();
-              return _insufficientSpaceView();
-            }
-            return Row(
-              children: <Widget>[
-                if (directions.isNotEmpty)
-                  _MovementPad(
-                    specs: directions,
-                    side: movementSize.shortestSide,
-                    size: movementSize,
-                    gap: _padGap,
-                    heldAt: _heldAt,
-                    onTrack: _trackPadPointer,
-                    onEnd: _releasePointer,
-                    onActivate: _activatePad,
-                  ),
-                const SizedBox(width: _padGap),
-                if (preview != null)
-                  SizedBox(width: previewWidth, child: preview)
-                else if (groups < 2)
-                  const Spacer(),
-                const SizedBox(width: _padGap),
-                if (actions.isNotEmpty || axes.isNotEmpty)
-                  _buildActionColumn(
-                      specs, axes, actions.isEmpty ? readoutWidth : groupWidth,
-                      size: Size(groupWidth, actionHeight)),
-              ],
-            );
-          }
-          final side = _padSide(
-            availableWidth: constraints.maxWidth,
-            availableHeight: constraints.maxHeight,
-            withPreview: preview != null,
-          );
-          if (side < _minPadSide) {
+          final actionHeight = (constraints.maxHeight -
+                  axes.length *
+                      (MediaQuery.textScalerOf(context).scale(32) + 16) -
+                  (actions.length - 1).clamp(0, actions.length) * _padGap) /
+              (actions.isEmpty ? 1 : actions.length);
+          if ((directions.isNotEmpty && movementSize.shortestSide < _minPadSide) ||
+              (actions.isNotEmpty &&
+                  (groupWidth < _minPadSide || actionHeight < _minPadSide))) {
             _noteInsufficientSpace();
             return _insufficientSpaceView();
           }
           return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
-              _MovementPad(
-                specs: directions,
-                side: side,
-                gap: _padGap,
-                heldAt: _heldAt,
-                onTrack: _trackPadPointer,
-                onEnd: _releasePointer,
-                onActivate: _activatePad,
-              ),
+              if (directions.isNotEmpty)
+                _MovementPad(
+                  specs: directions,
+                  size: movementSize,
+                  gap: _padGap,
+                  heldAt: _heldAt,
+                  onTrack: _trackPadPointer,
+                  onEnd: _releasePointer,
+                  onActivate: _activatePad,
+                ),
               const SizedBox(width: _padGap),
-              Expanded(child: preview ?? const SizedBox.shrink()),
+              if (preview != null)
+                SizedBox(width: previewWidth, child: preview)
+              else if (groups < 2)
+                const Spacer(),
               const SizedBox(width: _padGap),
-              _buildActionColumn(specs, axes, side),
+              if (actions.isNotEmpty || axes.isNotEmpty)
+                _buildActionColumn(
+                    actions, axes, actions.isEmpty ? readoutWidth : groupWidth,
+                    size: Size(groupWidth, actionHeight)),
             ],
           );
         },
@@ -5765,15 +4811,11 @@ class _GameScreenState extends State<GameScreen>
   /// The action buttons under the right thumb, with the axis readouts of a
   /// round that takes tilt below them.
   Widget _buildActionColumn(
-    List<_PadSpec> specs,
+    List<_PadSpec> actions,
     List<_PadSpec> axes,
-    double side, {
-    Size? size,
+    double readoutWidth, {
+    required Size size,
   }) {
-    final actions = <_PadSpec>[
-      for (final spec in specs)
-        if (!spec.isDirection) spec,
-    ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -5781,7 +4823,6 @@ class _GameScreenState extends State<GameScreen>
           if (i > 0) const SizedBox(height: _padGap),
           _ActionButton(
             spec: actions[i],
-            side: side,
             size: size,
             pressed: _heldAt(actions[i].index),
             onPress: _pressAction,
@@ -5792,7 +4833,7 @@ class _GameScreenState extends State<GameScreen>
         ],
         for (final axis in axes) ...<Widget>[
           const SizedBox(height: _padGap),
-          _AxisReadout(spec: axis, side: side, value: _axes[axis.index] ?? 0),
+          _AxisReadout(spec: axis, side: readoutWidth, value: _axes[axis.index] ?? 0),
         ],
       ],
     );
@@ -5817,57 +4858,7 @@ class _GameScreenState extends State<GameScreen>
         : motion.gyroscopeAssisted
             ? 'Tilt the phone to steer — gyro-assisted'
             : 'Tilt the phone to steer — accelerometer only';
-    if (_runningGameId == 'tetris' && actions.length == 2) {
-      return SafeArea(
-        minimum: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-        child: Column(
-          children: <Widget>[
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final previewWidth =
-                      preview == null ? 0.0 : constraints.maxWidth * .3;
-                  final width =
-                      (constraints.maxWidth - previewWidth - 2 * _padGap) / 2;
-                  final height = constraints.maxHeight;
-                  if (width < _minPadSide || height < _minPadSide) {
-                    _noteInsufficientSpace();
-                    return _insufficientSpaceView();
-                  }
-                  Widget button(_PadSpec spec) => _ActionButton(
-                        spec: spec,
-                        side: width,
-                        size: Size(width, height),
-                        pressed: _heldAt(spec.index),
-                        onPress: _pressAction,
-                        onMove: _moveAction,
-                        onRelease: _releasePointer,
-                        onActivate: _activatePad,
-                      );
-                  return Row(
-                    children: <Widget>[
-                      button(actions.first),
-                      const SizedBox(width: _padGap),
-                      if (preview != null)
-                        SizedBox(width: previewWidth, child: preview),
-                      const SizedBox(width: _padGap),
-                      button(actions.last),
-                    ],
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              steerCaption,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ],
-        ),
-      );
-    }
-    final Widget body = SafeArea(
+    return SafeArea(
       minimum: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Column(
         children: <Widget>[
@@ -5876,13 +4867,6 @@ class _GameScreenState extends State<GameScreen>
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
-          if (_runningGameId == 'invaders')
-            const Text(
-              'Tap anywhere in the play area to shoot.',
-              key: ValueKey<String>('motion-shoot-hint'),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
           const SizedBox(height: 8),
           Expanded(
             child: LayoutBuilder(
@@ -5907,7 +4891,7 @@ class _GameScreenState extends State<GameScreen>
                     Expanded(child: preview ?? const SizedBox.shrink()),
                     if (actions.isNotEmpty || axes.isNotEmpty) ...<Widget>[
                       const SizedBox(width: _padGap),
-                      _buildActionColumn(_padSpecs(), axes, width,
+                      _buildActionColumn(actions, axes, width,
                           size: Size(width, height)),
                     ],
                   ],
@@ -5917,22 +4901,6 @@ class _GameScreenState extends State<GameScreen>
           ),
         ],
       ),
-    );
-
-    // Invaders in motion mode: the play area itself is the Shoot control, so
-    // the preview, the empty space around it, the captions and the readouts
-    // all fire. The listener's box is this body only - the app bar, the
-    // paused actions and the pickers sit outside it - and it is opaque so a
-    // press on bare background still reaches it.
-    if (_runningGameId != 'invaders') return body;
-    return Listener(
-      key: const ValueKey<String>('motion-shoot-surface'),
-      behavior: HitTestBehavior.opaque,
-      onPointerDown: _pressMotionSurface,
-      onPointerUp: (PointerUpEvent event) => _releasePointer(event.pointer),
-      onPointerCancel: (PointerCancelEvent event) =>
-          _releasePointer(event.pointer),
-      child: body,
     );
   }
 
@@ -5977,34 +4945,16 @@ class _GameScreenState extends State<GameScreen>
     return out;
   }
 
-  /// One control as the pads draw it: the same wire label, the human name the
-  /// round knows it by, and the keys it answers to.
+  /// One control as the pads draw it, labelled with its keyboard hint.
   _PadSpec _specFor(int index, String wire) => _PadSpec(
         index: index,
         wire: wire,
-        label: _aliasFor(_runningGameId, wire) ?? wire,
         hint: _keyHints[wire] ?? '',
       );
 
   /// Whether a control is held right now, for the pads' pressed state.
   bool _heldAt(int index) =>
       index >= 0 && index < _held.length && _held[index] != 0;
-
-  /// The side every pad button shares: three movement rows, or four button
-  /// widths across with the panel and the spacing reserved for it. The result
-  /// is never clamped upward - a surface that cannot fit a 48 logical pixel
-  /// button says so instead of overflowing.
-  double _padSide({
-    required double availableWidth,
-    required double availableHeight,
-    required bool withPreview,
-  }) {
-    final byHeight = (availableHeight - 2 * _padGap) / 3;
-    final byWidth =
-        (availableWidth - (withPreview ? 128 : 0) - 6 * _padGap) / 4;
-    final side = byHeight < byWidth ? byHeight : byWidth;
-    return side > _maxPadSide ? _maxPadSide : side;
-  }
 
   /// The play layout cannot fit at its minimum button size. Shown instead of a
   /// cropped control surface, and scrollable on its own.
@@ -6107,8 +5057,8 @@ class _GameScreenState extends State<GameScreen>
                     image: image,
                     frame: _frame,
                     zoom: zoom,
-                    ledPixels: _c.ledPixels,
-                    veneer: _c.veneer,
+                    ledPixels: _previewController.ledPixels,
+                    veneer: _previewController.veneer,
                     canvasWidth: cw,
                     canvasHeight: ch,
                   ),
@@ -6158,35 +5108,10 @@ class _GameScreenState extends State<GameScreen>
     LogicalKeyboardKey.keyD: 'Right',
   };
 
-  /// The control labels of the round this screen is feeding: the mirror's
-  /// declared controls while it runs the game, otherwise the controls of the
-  /// local game whose engine is open. Keyboard labels are resolved from this,
-  /// so the same keys drive a mirror round as drive a local one. A round that
-  /// is not running has no controls of its own, and neither view borrows the
-  /// other's.
-  List<String> get _activeControlLabels {
-    if (_isControllerMode) {
-      final mirror = _mirrorGame;
-      if (mirror == null) return const <String>[];
-      return <String>[for (final c in mirror.controls) c.label];
-    }
-    return <String>[for (final c in _localControls) c.label];
-  }
-
-  /// Map a control label to its index in the round on screen, or null when
-  /// that round has no such control.
-  int? _controlIndexForLabel(String label) {
-    final controls = _activeControlLabels;
-    for (var i = 0; i < controls.length; i++) {
-      if (controls[i] == label) return i;
-    }
-    return null;
-  }
-
   int? _controlIndexFor(LogicalKeyboardKey key) {
     final label = _keyLabels[key];
     if (label == null) return null;
-    return _controlIndexForLabel(label);
+    return _indexOfWire(label);
   }
 }
 
@@ -6200,21 +5125,17 @@ class _PadFace extends StatelessWidget {
   const _PadFace({
     super.key,
     required this.spec,
-    required this.side,
-    this.size,
+    required this.size,
     required this.pressed,
     required this.onActivate,
   });
 
   final _PadSpec spec;
-  final double side;
-  final Size? size;
+  final Size size;
   final bool pressed;
 
   /// An accessibility or keyboard activation of this pad.
   final void Function(_PadSpec spec) onActivate;
-
-  static const Set<String> _arrows = <String>{'Up', 'Down', 'Left', 'Right'};
 
   IconData get _icon => switch (spec.wire) {
         'Up' => Icons.keyboard_arrow_up,
@@ -6241,12 +5162,8 @@ class _PadFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final foreground = pressed ? scheme.onPrimary : scheme.onSurface;
-    // A direction still drawn under its own name is an arrow. Everything else
-    // - a human alias like Rotate, or an action like Shoot - is text, with the
-    // keys that reach it underneath.
-    final bool asArrow = spec.label == spec.wire && _arrows.contains(spec.wire);
-    final Widget content = asArrow
-        ? Icon(_icon, size: side * 0.52, color: foreground)
+    final Widget content = spec.isDirection
+        ? Icon(_icon, size: size.shortestSide * 0.52, color: foreground)
         : Padding(
             padding: const EdgeInsets.all(4),
             child: FittedBox(
@@ -6255,10 +5172,10 @@ class _PadFace extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    spec.label,
+                    spec.wire,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: size == null ? 15 : 24,
+                      fontSize: 24,
                       fontWeight: FontWeight.bold,
                       color: foreground,
                     ),
@@ -6280,21 +5197,20 @@ class _PadFace extends StatelessWidget {
     return Semantics(
       container: true,
       button: true,
-      label: spec.label,
+      label: spec.wire,
       onTap: () => onActivate(spec),
       child: ExcludeSemantics(
         child: Focus(
           canRequestFocus: true,
           onKeyEvent: _onKey,
           child: SizedBox(
-            width: size?.width ?? side,
-            height: size?.height ?? side,
+            width: size.width,
+            height: size.height,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 70),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                shape: size == null ? BoxShape.circle : BoxShape.rectangle,
-                borderRadius: size == null ? null : BorderRadius.circular(24),
+                borderRadius: BorderRadius.circular(24),
                 color:
                     pressed ? scheme.primary : scheme.surfaceContainerHighest,
               ),
@@ -6314,8 +5230,7 @@ class _PadFace extends StatelessWidget {
 class _MovementPad extends StatelessWidget {
   const _MovementPad({
     required this.specs,
-    required this.side,
-    this.size,
+    required this.size,
     required this.gap,
     required this.heldAt,
     required this.onTrack,
@@ -6325,8 +5240,7 @@ class _MovementPad extends StatelessWidget {
 
   /// The directions this round declares, keyed by their wire labels.
   final List<_PadSpec> specs;
-  final double side;
-  final Size? size;
+  final Size size;
   final double gap;
 
   /// Whether a control is held right now, for the pressed state.
@@ -6340,41 +5254,23 @@ class _MovementPad extends StatelessWidget {
 
   final void Function(_PadSpec spec) onActivate;
 
-  /// Large pads pair horizontal and vertical directions in compact rows.
-  /// Tetris retains its original three-by-three directional grid.
+  /// Horizontal and vertical directions are paired in compact rows.
   Offset _cell(String wire) {
-    final cellSize = size;
-    if (cellSize != null) {
-      final horizontal =
-          specs.any((spec) => spec.wire == 'Left' || spec.wire == 'Right');
-      return switch (wire) {
-        'Right' => Offset(cellSize.width + gap, 0),
-        'Up' => Offset(0, horizontal ? cellSize.height + gap : 0),
-        'Down' =>
-          Offset(horizontal ? cellSize.width + gap : 0, cellSize.height + gap),
-        _ => Offset.zero,
-      };
-    }
-    final step = side + gap;
-    switch (wire) {
-      case 'Up':
-        return Offset(step, 0);
-      case 'Right':
-        return Offset(2 * step, step);
-      case 'Down':
-        return Offset(step, 2 * step);
-      case 'Left':
-        return Offset(0, step);
-      default:
-        return Offset.zero;
-    }
+    final horizontal =
+        specs.any((spec) => spec.wire == 'Left' || spec.wire == 'Right');
+    return switch (wire) {
+      'Right' => Offset(size.width + gap, 0),
+      'Up' => Offset(0, horizontal ? size.height + gap : 0),
+      'Down' => Offset(horizontal ? size.width + gap : 0, size.height + gap),
+      _ => Offset.zero,
+    };
   }
 
   /// The direction whose rectangle contains [point], or null over the gaps,
   /// the empty centre, and anywhere outside the grid.
   int? _hit(Offset point) {
     for (final spec in specs) {
-      final rect = _cell(spec.wire) & (size ?? Size.square(side));
+      final rect = _cell(spec.wire) & size;
       if (rect.contains(point)) return spec.index;
     }
     return null;
@@ -6382,19 +5278,10 @@ class _MovementPad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final box = 3 * side + 2 * gap;
-    final width = size == null
-        ? box
-        : specs.fold<double>(
-            0,
-            (extent, spec) =>
-                math.max(extent, _cell(spec.wire).dx + size!.width));
-    final height = size == null
-        ? box
-        : specs.fold<double>(
-            0,
-            (extent, spec) =>
-                math.max(extent, _cell(spec.wire).dy + size!.height));
+    final width = specs.fold<double>(
+        0, (extent, spec) => math.max(extent, _cell(spec.wire).dx + size.width));
+    final height = specs.fold<double>(
+        0, (extent, spec) => math.max(extent, _cell(spec.wire).dy + size.height));
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: (event) =>
@@ -6415,7 +5302,6 @@ class _MovementPad extends StatelessWidget {
                 child: _PadFace(
                   key: ValueKey<String>('control-${spec.wire}'),
                   spec: spec,
-                  side: side,
                   size: size,
                   pressed: heldAt(spec.index),
                   onActivate: onActivate,
@@ -6434,8 +5320,7 @@ class _MovementPad extends StatelessWidget {
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
     required this.spec,
-    required this.side,
-    this.size,
+    required this.size,
     required this.pressed,
     required this.onPress,
     required this.onMove,
@@ -6444,8 +5329,7 @@ class _ActionButton extends StatelessWidget {
   });
 
   final _PadSpec spec;
-  final double side;
-  final Size? size;
+  final Size size;
   final bool pressed;
 
   /// The pointer went down inside this button.
@@ -6461,7 +5345,7 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rect = Offset.zero & (size ?? Size.square(side));
+    final rect = Offset.zero & size;
     return Listener(
       key: ValueKey<String>('control-${spec.wire}'),
       behavior: HitTestBehavior.opaque,
@@ -6475,7 +5359,6 @@ class _ActionButton extends StatelessWidget {
       onPointerCancel: (event) => onRelease(event.pointer),
       child: _PadFace(
         spec: spec,
-        side: side,
         size: size,
         pressed: pressed,
         onActivate: onActivate,
@@ -6503,7 +5386,7 @@ class _AxisReadout extends StatelessWidget {
     return Semantics(
       key: ValueKey<String>('axis-${spec.wire}'),
       container: true,
-      label: '${spec.label} axis',
+      label: '${spec.wire} axis',
       value: '$value',
       child: ExcludeSemantics(
         child: SizedBox(
@@ -6514,7 +5397,7 @@ class _AxisReadout extends StatelessWidget {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  spec.label,
+                  spec.wire,
                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                 ),
               ),

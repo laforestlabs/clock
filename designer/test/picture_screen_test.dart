@@ -17,7 +17,6 @@ import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -26,6 +25,7 @@ import 'package:mirror_designer/src/services/mirror_connection.dart';
 import 'package:mirror_designer/src/services/mirror_devices.dart';
 import 'package:mirror_designer/src/services/mirror_display.dart';
 import 'package:mirror_designer/src/services/mirror_lan.dart';
+import 'package:mirror_designer/src/services/mirror_owner.dart';
 import 'package:mirror_designer/src/services/picture_encoder.dart';
 import 'package:mirror_designer/src/ui/picture_screen.dart';
 
@@ -78,7 +78,7 @@ XFile pictureFile(int tag) =>
 
 /// The LAN client, with scripted answers and a record of what it was sent.
 class _Lan extends MirrorLan {
-  _Lan(super.ip);
+  _Lan(String endpoint) : super(endpoint, ownerId: null);
 
   MirrorStatus statusBody = mirrorStatus();
   MirrorFrame frameBody = mirrorFrame();
@@ -155,6 +155,8 @@ class _Link extends MirrorConnection {
     required String id,
     required String name,
     Duration timeout = const Duration(seconds: 35),
+    String? expectedOwnerId,
+    OwnerCheckPrompt? verifyOwner,
   }) async {}
 
   @override
@@ -213,7 +215,7 @@ class _Fixture {
     _temps.add(dir);
     registry = MirrorDevices(
       connectionFactory: _link,
-      lanFactory: lanAt,
+      lanFactory: (endpoint, _) => lanAt(endpoint),
       ensureBleReady: () async {},
       previewDirectory: () async => dir,
       now: () => clock,
@@ -246,7 +248,7 @@ class _Fixture {
   }) async {
     final lan = lanAt('$host:$port');
     if (status != null) lan.statusBody = status;
-    final device = await registry.addLan(host, port);
+    final device = await registry.addLan(host, port, pairedId: lan.statusBody.id);
     if (withFrame) await registry.refresh(device, includeFrame: true);
     return device.mergedInto ?? device;
   }
@@ -725,7 +727,7 @@ void main() {
     expect(lan.statusCalls, greaterThan(1));
   });
 
-  testWidgets('a refusal is shown as the device worded it', (tester) async {
+  testWidgets('a sanitized HTTP refusal is a definite result', (tester) async {
     final fixture = _Fixture();
     final device = await fixture.addLan('127.0.0.1');
     final lan = fixture.lanAt('127.0.0.1:8080');
@@ -743,7 +745,7 @@ void main() {
     await _choose(tester);
 
     lan.uploadError = MirrorApiException(
-      'picture: HTTP 413 {"ok":false,"error":"too large"}',
+      'picture: HTTP 413 (request refused)',
       statusCode: 413,
     );
     await _display(tester);
@@ -827,9 +829,12 @@ void main() {
   testWidgets('a mirror with no Wi-Fi address explains what uploads need',
       (tester) async {
     final fixture = _Fixture();
-    final device = await fixture.registry.addBle(
-      BleScanEntry(BluetoothDevice.fromId('AA:BB:CC:DD:EE:FF'), 'Study', -40),
-    );
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'last_ble_device_id': 'AA:BB:CC:DD:EE:FF',
+      'last_ble_device_name': 'Study',
+    });
+    await fixture.registry.load();
+    final device = fixture.registry.devices.single;
     final chooser = _Chooser();
     final renderer = _Renderer();
 

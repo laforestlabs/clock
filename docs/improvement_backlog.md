@@ -86,12 +86,11 @@ internal-RAM shortage into a weather outage. See M14 for the full chain.
 | H1 | Register the WiFi scan handler outside the portal | HIGH | XS | — | Done 2026-09-14 |
 | H2 | Stop the STA retry storm when autoreconnect is off | HIGH | XS | — | Done 2026-09-14 |
 | H14 | Say why a phone cannot reach the mirror's LAN API instead of failing mid-upload | HIGH | S | — | Done 2026-09-14 |
-| H3 | Constrain the clock bootstrap; offer a TCP SNTP path | HIGH | M | — | Open |
+| H3 | Stop using a weather response to set the clock | HIGH | M | — | Fixed in firmware 0.4.24; no TCP time fallback |
 | H8 | Make `--dump` byte-identical to what the device receives | HIGH | S | — | Done 2026-09-14 |
 | H13 | Fix or drop the Cairo timezone entry | HIGH | XS | — | Open |
 | M5a | WiFi SSID/PSK length limits (32-char SSID unreachable) | MEDIUM | XS | — | Open |
-| H10 | Bound breakout's brick indexing | HIGH | XS | — | Open |
-| H11 | Mask breakout's phantom brick bits (level-clear unreachable) | HIGH | XS | — | Open |
+| H10, H11 | Brick index bounds and level completion | HIGH | XS | — | Closed: game removed |
 | H12 | Drain controller endpoints in the game transport | HIGH | S | — | Open |
 | H15 | Internal SRAM too tight for the weather TLS handshake (field: weather never returned after an OTA) | HIGH | S | — | Done 2026-09-18 |
 | H16 | No Bluetooth permission for Android 11 and below, so BLE scanning throws | HIGH | XS | — | Done 2026-09-18 |
@@ -316,28 +315,12 @@ look for) and a phone on another network. Retry re-probes in place, so enabling 
 LAN access and tapping Retry finishes the update. Three cases in `mirror_lan_test.dart`
 (answer, refused port, packets that go nowhere).
 
-### H3 — Anyone who answers one request can set the mirror's clock **(V)** · Effort: M
+### H3 — Weather responses could set the mirror's clock **(V)** · Fixed in firmware 0.4.24
 
-`firmware/main/net/http_get.c:104-119`, `providers/openmeteo.c:103`
-
-The mirror has no clock battery, so it uses the date printed on the first weather reply to
-set the time — and the check that the date is sensible runs *after* the clock is already set.
-An unencrypted first request is unavoidable here (the mirror cannot check a certificate
-without knowing the date), so a fake hotspot or anything on the path can answer with a
-plausible wrong date, say 2027. The mirror then treats the clock as good, and every later
-secure request fails because the real site's certificate looks "not valid yet". The panel
-shows a confidently wrong time and the weather silently stops updating, with no widget
-falling back to a placeholder.
-
-**Fix, in value order.** (a) Accept the date only inside a sane window (build date … +1 year)
-and record where the clock came from; (b) make the window tight enough that a hostile value
-cannot satisfy the condition for going encrypted, and retry the cleartext path otherwise;
-(c) offer time over TCP/443 so a network that blocks the standard time port is not forced
-into cleartext at all; (d) expose "the clock is unverified" through the model so a layout can
-show it.
-
-**Done when.** A fake weather server returning `Date: Fri, 01 Jan 2027 00:00:00 GMT` and a
-valid body does not move the clock, and weather keeps updating.
+The mirror no longer sends a cleartext weather request to obtain a `Date` header.
+Providers wait for SNTP, then use HTTPS with certificate, hostname and lifetime
+verification. On a network that blocks time synchronization, readings stay
+unavailable or stale. There is no unauthenticated HTTP time fallback.
 
 ### H8 — `--dump` did not produce the bytes the device sends **(V)** · Done 2026-09-14 · Effort: S
 
@@ -472,32 +455,9 @@ device to confirm rather than a host test alone.
 **Done when.** A test joins a network with a 32-character name, and a rejected name produces
 a message that says so.
 
-### H10 — Breakout writes outside its own memory on a wide panel **(V)** · Effort: XS
+### H10, H11 — closed
 
-`gamekit/examples/breakout/game_breakout.c:68-78`
-
-The brick wall is stored as four 32-bit words per row (128 bits), but the code picks the word
-from the *panel width* and only checks `x < panel_w`. Run the game on a panel wider than 128
-pixels — the command-line tool accepts arbitrary sizes, and the designer can open any size —
-and it writes past the end of the memory it borrowed.
-
-**Done when.** `game-cli breakout --panel 256x64` under a memory checker reports no overflow;
-a host test covers the helper directly.
-
-### H11 — Breakout can never be finished **(V)** · Effort: XS
-
-`gamekit/examples/breakout/game_breakout.c:62-66`, `:177-181`
-
-The wall is built with all 128 bits lit, but the hit test refuses anything at or beyond the
-panel edge and the clear function is only reached through it. On a 64-pixel panel the top 64
-bits of every row can never be cleared, so "are any bricks left?" is always yes: the level
-never completes, the clearing bonus never fires and the wall never refills. Past level 1 the
-game is unwinnable.
-
-**Fix.** Mask each word to the live panel width when filling the wall.
-
-**Done when.** A host test clears every reachable cell and "any bricks left" becomes false,
-or the level counter increments on hardware after a full clear.
+The game and its brick storage are no longer distributed.
 
 ### H12 — Controller messages pile up on the device **(R)** · Effort: S
 
@@ -994,9 +954,9 @@ is more true than it was now that B3 is fixed, but the LAN push is still unauthe
    both. Decides whether F1 needs a setting per provider.
 3. **WiFi credentials in flash** — accept the one-time USB reflash that NVS encryption needs,
    or document the exposure. Gates: M5b.
-4. **Gamekit's role** — ship as a novelty or invest in the network game. The breakout and
-   memory items are worth fixing either way; the handshake and journal work only matters if
-   two-player is real. Gates: M9, M12, F5.
+4. **Gamekit's role** — ship as a novelty or invest in the network game. The
+   memory items apply either way; the handshake and journal work only matters
+   if multiplayer is a goal. Gates: M9, M12, F5.
 5. **Panel sizes** — stay 64x32-only (then delete the README claim and close F4), or support
    64x64 / 128x64 (then F4 becomes a layouts-and-docs task).
 

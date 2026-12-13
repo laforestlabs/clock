@@ -1,13 +1,7 @@
 # micro7 - 3x7 digits for a HUD margin too narrow for the digits family.
 #
-# A game draws its HUD into whatever margin its field leaves, and on the 64px
-# panel the tetris field leaves 20px each side. Five figures need 44px in
-# digits10 and 29px in display-thin8, so both of those cuts truncate a score at 100
-# with the ellipsis marker, hiding every digit after the first. The digits
-# family is sized for a body of text, not for the column beside a board; this
-# cut is drawn for that column instead. Three pixels of ink per digit plus the
-# 1px gap is a 4px advance, so the five figures a uint16 score can reach fit
-# in 19px and nothing is ever cut off.
+# For a narrow HUD column, three pixels of ink and a one-pixel gap give a
+# four-pixel advance: a five-digit score fits in 19 pixels.
 #
 # The ten digits and nothing else. A string with punctuation in it is not a
 # score, and leaving out ':' and '.' also keeps this cut out of the engine's

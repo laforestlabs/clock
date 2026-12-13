@@ -3,10 +3,9 @@
  *
  * The aiming game, and the first one whose whole surface is a position: the
  * crosshair *is* where the phone points, so TiltX and TiltY both keep the
- * phone's angle and a held tilt holds the aim. It is invaders' shooting
- * without the shooter's three lives: a 60-second round, three gold targets
- * that slide in from either edge, and a streak that pays more the longer the
- * player keeps connecting.
+ * phone's angle and a held tilt holds the aim. Each round lasts 60 seconds.
+ * Three gold targets slide in from either edge, and a streak pays more the
+ * longer the player keeps connecting.
  *
  * The game authors at the shipped 64x32 panel and letterboxes onto anything
  * bigger, so the simulation never changes with the panel: the crosshair travel,

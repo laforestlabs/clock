@@ -11,10 +11,9 @@ records what already exists (do not rebuild), the contracts to add, the exact
 files and call sites, and how to verify — in pure Dart and on the device.
 
 This plan replaces the **sensor source** described in Phase 4 of
-`docs/motion_control_plan.md`. Everything else in that plan — the positional
-axis contract, `ML_AXIS_IDLE`, the six games, the wire — still stands and is
-*not touched* by this work: nothing here changes the firmware, `gamekit`, or a
-single byte on the wire.
+`docs/motion_control_plan.md`. The positional axis contract, `ML_AXIS_IDLE`
+and the wire format were not changed by the sensor work. For the current
+catalogue, see [Games](../designer/README.md#games).
 
 ## Goal
 

@@ -22,7 +22,7 @@ export 'game_bindings.dart' show GameControl, GameControlType, GameInfo;
 
 /// One game session: a host, a canvas, and (for each player) a controller.
 ///
-/// Create with [GameEngine.open], then drive with [step] and [button], and
+/// Create with [GameEngine.open], then drive with [step] and [input], and
 /// render with [renderBytes] / [decodeImage]. One session at a time.
 class GameEngine {
   GameEngine._(this._b, this._handle, this._width, this._height);
@@ -39,17 +39,12 @@ class GameEngine {
   ///
   /// Throws [GameLibraryException] if the game id is unknown or the session
   /// could not be created.
-  /// [course] explicitly selects a built-in Jumpman course, bounded by the
-  /// highest course earned in trusted storage, [unlockedCourse]. Leave it null
-  /// for editor-injected single-course runs and games without a campaign.
   factory GameEngine.open({
     required String gameId,
     required int panelWidth,
     required int panelHeight,
     int seed = 1,
     int players = 1,
-    int? course,
-    int unlockedCourse = 1,
   }) {
     final bindings = GameBindings.instance();
     final id = gameId.toNativeUtf8();
@@ -60,14 +55,6 @@ class GameEngine {
         throw GameLibraryException(
           'ml_game_open returned null for game "$gameId" '
           'at ${panelWidth}x$panelHeight.',
-        );
-      }
-      if (course != null &&
-          bindings.gameStartCourse(handle, course, unlockedCourse) == 0) {
-        bindings.gameClose(handle);
-        throw GameLibraryException(
-          'Cannot start course $course of "$gameId" '
-          '(highest unlocked: $unlockedCourse).',
         );
       }
       final w = bindings.gameWidth(handle);
@@ -86,19 +73,6 @@ class GameEngine {
 
   void _assertLive() {
     if (_disposed) throw StateError('GameEngine used after dispose()');
-  }
-
-  /// One-based active course; zero for non-campaign sessions.
-  int get course {
-    _assertLive();
-    return _b.gameCourse(_handle);
-  }
-
-  /// Highest unlocked course. Persist increases immediately after [step],
-  /// rather than waiting for the player to finish or lose the campaign.
-  int get unlockedCourse {
-    _assertLive();
-    return _b.gameUnlocked(_handle);
   }
 
   // ------------------------------------------------------------ catalogue
@@ -204,46 +178,5 @@ class GameEngine {
       completer.complete,
     );
     return completer.future;
-  }
-
-  // --------------------------------------------------------- authored levels
-
-  /// Hands game [gameId] one of its levels, in that game's own wire form,
-  /// before the session that plays it is opened. Returns false when the game has
-  /// no authored level or the blob was malformed, in which case the game keeps
-  /// the level it had. A null or empty [blob] restores the shipped level.
-  ///
-  /// A development call: it is what the level editor hands a game it painted a
-  /// level for, and a device never makes it.
-  static bool setLevel(String gameId, [Uint8List? blob]) {
-    final bindings = GameBindings.instance();
-    final id = gameId.toNativeUtf8();
-    Pointer<Uint8> data = nullptr;
-    final length = blob?.length ?? 0;
-    try {
-      if (length > 0) {
-        data = calloc<Uint8>(length);
-        data.asTypedList(length).setAll(0, blob!);
-      }
-      return bindings.gameSetLevel(id, data, length) != 0;
-    } finally {
-      if (data != nullptr) calloc.free(data);
-      calloc.free(id);
-    }
-  }
-
-  /// One integer of this session's live game state, by name, or -1 when the game
-  /// publishes no such value. The names a game publishes are its own; jumpman
-  /// answers "player_x", "camera", "lives" and "status".
-  ///
-  /// A development call, like [setLevel].
-  int stateInt(String name) {
-    _assertLive();
-    final ptr = name.toNativeUtf8();
-    try {
-      return _b.gameStateInt(_handle, ptr);
-    } finally {
-      calloc.free(ptr);
-    }
   }
 }

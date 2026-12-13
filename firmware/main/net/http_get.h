@@ -17,9 +17,9 @@ extern "C" {
 #endif
 
 /*
- * Fetch url into buf, NUL terminated, and report the body length.
- *
- * bearer may be NULL; when set it is sent as an Authorization header.
+ * Fetch an absolute https:// URL into buf, NUL terminated, and report the
+ * body length. No redirects. ESP_ERR_NOT_FINISHED means SNTP has not yet
+ * established a usable clock; no request is made.
  *
  * out_status may be NULL. When set it receives the HTTP status code, or 0 when
  * the transport failed before a response arrived, which is what lets a caller
@@ -29,7 +29,7 @@ extern "C" {
  * the body would not fit, and whatever the transport reported otherwise. Call
  * this only from a task that can afford to block for timeout_ms.
  */
-esp_err_t http_get(const char *url, const char *bearer,
+esp_err_t http_get(const char *url,
                    char *buf, size_t cap, size_t *out_len,
                    int *out_status,
                    int timeout_ms);

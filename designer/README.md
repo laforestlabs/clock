@@ -16,15 +16,15 @@ highlighted — a tint over the card, a hairline and a filled status dot — whi
 absent one stays plain with a hollow dot, and the status line names the paths
 that are actually up: `Wi-Fi`, `Bluetooth`, or `Offline`. The first render orders
 the tiles by how recently each mirror answered, most recent first, and that order
-is fixed: a later poll never reshuffles a grid the owner is tapping. Add devices
-through LAN discovery, a manual host and port, or an explicit nearby Bluetooth
-scan. Android holds a multicast lock only during discovery. A tile is labelled
-with the mirror's own name — learned over Wi-Fi or Bluetooth, never the address
-it was added at or the mDNS name it was discovered under — and a mirror that has
-not reported a name yet is listed as unnamed until one of its transports does. A
-mirror that advertises the Bluetooth address it answers on (firmware 0.2.49 and
-later) is recognised as the same device as a record a Bluetooth scan made for
-it, so the two fold into one tile instead of standing side by side.
+is fixed: a later poll never reshuffles a grid the owner is tapping. Discover
+nearby addresses by Wi-Fi, manual host or Bluetooth; discovery does not grant
+access. Select **Add device → Scan**, then the nearby mirror. With the board
+running, hold **BOOT** for 3 seconds and release. Enter the panel’s **BT PIN** in
+Android and its separate **CHECK** in the app. A second phone may be enrolled
+the same way; each is a full owner. Do not approve a new bond without the PIN.
+After enrollment, LAN status, previews and uploads use the paired certificate
+on port 443. The bearer is held in Android Keystore-backed storage excluded
+from backup. Neither a matching name nor a matching IP is proof of identity.
 
 While the dashboard is in front of the owner, the app holds one Bluetooth link,
 to the mirror it was used with most recently, and drops it when the app leaves
@@ -50,9 +50,9 @@ disappears when the adapter reports that Bluetooth is on.
 
 Select a device for **Smart clock**, **Games**, **Picture display**, and device
 settings. Opening its page or clock editor changes nothing on the panel. Actions
-stay bound to that device; equal names do not merge identities. Legacy firmware
-without a stable identity keeps separate LAN/Bluetooth records until one of its
-transports confirms the identity.
+stay bound to that mirror. Older unpaired firmware is locked: migrate using
+the [trusted USB instructions](../firmware/README.md#upgrading-an-existing-mirror-by-usb).
+**Pairing help** in Add device explains lost-phone revocation and re-enrollment.
 The device page keeps mode actions visible in compact cards; the info buttons
 expand explanations without hiding connection or capability warnings. Landscape
 and desktop windows place the preview beside its status and the modes in a row.
@@ -92,7 +92,15 @@ scrolling as a fallback rather than clipping controls.
 
 The setup location field accepts latitude/longitude pairs separated by spaces
 (including tabs), a comma, or a semicolon, for example `51.5074 -0.1278`.
-Valid pairs bypass geocoding; determining their timezone remains a separate lookup.
+Valid pairs and the phone's approximate GPS fix stay local until you choose how
+to use them. The picker asks before sending a city or ZIP to Open-Meteo, loading
+OpenStreetMap tiles for the area you view, or sending a point to Open-Meteo for
+its time zone. You can use coordinates without any of those lookups.
+**Skip** in setup and **Cancel** in Configure leave the mirror's saved location
+alone. They do not undo a lookup you already approved. If you save a location,
+the mirror uses it for weather and air quality after its clock synchronizes.
+The lookup and clock preview show linked data credits; the physical panel is
+unchanged.
 
 ## Setup
 
@@ -217,6 +225,11 @@ regenerated `android/` tree would otherwise leave stock white.
 flutter test          # handle geometry
 ```
 
+For the native owner vault, run `../tools/test_android_owner.sh DEVICE_ID` on
+a physical Android phone. It uses a disposable app ID and the production
+Keystore code. Flutter uninstalls its integration-test app afterward; never
+run that test against the installed Mirror Designer package.
+
 The resize gesture tests additionally drive the real engine, which is built as
 part of the app rather than by `flutter test`. They skip unless it is on the
 library path:
@@ -234,7 +247,7 @@ LD_LIBRARY_PATH=build/linux/x64/debug/bundle/lib flutter test
 designer/
   lib/src/engine/bindings.dart   hand-written dart:ffi declarations
   lib/src/engine/engine.dart     safe wrapper, owns the native handle
-packages/mirror_core_ffi/        shared with the Jumpman level editor
+packages/mirror_core_ffi/        layout renderer and game simulation
   src/CMakeLists.txt             compiles core/ and gamekit/ in place
   lib/src/game_engine.dart       the game simulation's Dart face
   pubspec.yaml                   declares ffiPlugin for each platform
@@ -243,7 +256,7 @@ packages/mirror_core_ffi/        shared with the Jumpman level editor
 
 The C is compiled straight out of the repository's `core/` and `gamekit/`
 directories rather than copied in. Two copies would drift, and the whole point
-is that the designer, the level editor and the panel run the same renderer.
+is that the phone and the panel run the same renderer.
 
 Platform boilerplate (gradle files, podspecs, runner CMake) is version specific,
 so `setup.sh` generates it with your installed Flutter instead of committing a
@@ -328,19 +341,8 @@ identity before attaching it to the LAN record. Catalogue browsing is read-only;
 Missing or lost Bluetooth never starts a local substitute. Local **Preview**
 games remain available only through the explicit simulator workspace.
 
-**Jumpman** includes three courses: **Original**, **Pipe Garden**, and
-**Koopa Quarry**. Its **Course** picker starts at the highest unlocked course
-and lets you replay any earlier one; locked courses stay disabled. Reaching a
-flag immediately unlocks and advances to the next course, preserving score and
-remaining lives. The final flag wins the campaign. **Restart** replays the
-course currently on screen with fresh lives.
-
-Unlocks survive losses and restarts. A mirror saves its own progress in NVS;
-local Preview saves separate progress on that phone. Connecting another phone
-to the same mirror therefore shows that mirror's earned courses, not the
-phone's local progress. Storage failures are shown rather than silently losing
-an unlock. Older firmware without campaign support retains its single-course
-view; update the mirror to use the campaign.
+When a mirror runs older firmware, only games supported by both the app and
+the mirror are available. Update the mirror if there are no games in common.
 
 Tilt is the controller. A round establishes neutral first, by having the phone
 held still, and the angle it is then held at *is* the player's position, so a
@@ -352,10 +354,9 @@ there. Developer mode in Settings adds the choice between tilt and the pads, and
 the panel size, display settings, tick count and latency that the default view
 leaves out.
 
-Choose Rally, Snake, Tetris, Breakout, Invaders, **Probe**, **Tilt Racer**,
-**Cave Flyer**, **Maze Collector**, **Target Gallery**, or **Jumpman**, read its
-goal and controls, then press **Start Game**. The eleven compact tiles scroll
-while Start Game stays pinned. Rally is the one game that takes two players, and
+Choose **Rally**, **Snake**, **Probe**, **Tilt Racer**, **Cave Flyer**, **Maze
+Collector** or **Target Gallery**, read its goal and controls, then press
+**Start Game**. The tiles scroll while Start Game stays pinned. Rally takes two players, and
 the row above Start decides how it is played: **Solo vs computer** is one seat
 with the computer on the other paddle, and **Two phones** (the default) is the
 shared round. A two-phone round is *served* rather than started - the panel shows
@@ -376,23 +377,11 @@ on it. It is never picked for you: Start uses a game played for score.
 |---|---|
 | Direction pad / arrows / WASD | Declared movement controls; opposite directions cancel |
 | Tilt (motion mode) | Position within the round's travel; a held angle holds the player |
-| Jumpman TiltX (motion mode) | A direction rather than a position: a deliberate tilt runs, a level phone stands still |
-| Tetris Rotate / Up / W | One rotation per press, not per repeated held packet |
-| Tetris Soft drop / Down / S | Hold to fall faster |
-| Invaders Shoot / Space | One shot per press; a bullet in the air never blocks the next |
-| Invaders in motion mode | Tap anywhere in the play area to shoot; the Shoot pad works too |
-| Jumpman Jump / Space | One jump per press, and holding it jumps higher than releasing it early |
 | Gallery Shoot / Space | Hold to fire every eight ticks; consecutive hits build a score multiplier |
 | Space at setup or after a round | Start / Play again; holding Space never restarts |
 | P / Escape | Pause or Resume |
 
-In Tetris's motion mode, Rotate fills the left side and Soft drop fills the
-right side, with the local preview between them. Both touch areas extend almost
-the full height of the play area; when controlling the mirror, each fills nearly
-half the available width.
-
-Other games use large rounded rectangular touch controls too. Manual directions
-fill the available height in paired rows, and action buttons expand beside the
+Manual directions fill the available height in paired rows, and action buttons expand beside the
 preview rather than stopping at the old small circular-pad size. Touch actions
 remain large in motion mode; tilt readouts stay separate from the buttons.
 
@@ -422,14 +411,9 @@ neutral; app suspension requires recalibration.
 Tilt is a **position**, not a direction: 20 degrees from neutral reaches the end
 of the travel, the middle is where the phone was held at the start, and a held
 angle holds the player still. Half a degree either side of that middle is a dead
-zone, so a resting hand does not shiver the player. So Rally's paddle sits centred at neutral and
-follows the phone from there; Breakout's and Invaders' paddles follow the
-horizontal tilt; Tetris's piece walks toward the column the phone points at and
-stops at a wall or the stack (Rotate and Soft drop stay buttons); Snake, which is
-a grid game with a heading rather than a coordinate, turns only on a deliberate
-tilt. Invaders in motion mode takes its Shoot from the whole play area: a tap on
-the board is a shot, and the Shoot pad is one of the places to find it. The pads
-and keys are unchanged when Manual is selected, and switching modes mid-round
+zone, so a resting hand does not shiver the player. Rally's paddle sits centred
+at neutral; Snake, a grid game with a heading, turns only on a deliberate tilt.
+The pads and keys are unchanged when Manual is selected, and switching modes mid-round
 continues from wherever the player is.
 
 Tilt Racer follows horizontal tilt to dodge traffic; Cave Flyer follows vertical
@@ -437,10 +421,7 @@ tilt without gravity, with three crashes ending either run. Full Cave tilt reach
 the walls: modest angles keep the ship in the opening. Target Gallery follows
 both axes while Shoot remains a separate held action. Maze Collector uses
 deliberate tilt to choose a passage, stops at neutral, and gives each of its three
-key-collecting rounds 60 seconds. Jumpman runs on the tilt the same way - a
-deliberate angle runs right or left, a level phone stands still - and keeps Jump
-on the button and on Space, because a held angle cannot ask for a jump. All five
-retain pad and keyboard fallback.
+key-collecting rounds 60 seconds. All four retain pad and keyboard fallback.
 
 The angle is fused from the accelerometer **and the gyroscope**, so moving the
 phone without tilting it no longer steers: the accelerometer alone reads the

@@ -33,6 +33,7 @@ import 'ble_prompt.dart';
 import 'firmware_prompt.dart';
 import 'location_picker.dart';
 import 'onboarding_screen.dart';
+import 'owner_pairing.dart';
 import 'place_pin_page.dart';
 import 'wifi_setup_form.dart';
 
@@ -310,7 +311,7 @@ class _MirrorScreenState extends State<MirrorScreen> {
     await _loadWifi();
   }
 
-  /// Forget the saved network; the mirror reopens its setup portal.
+  /// Forget the saved network; a paired owner can set it up again over BLE.
   Future<void> _wifiForget() async {
     final session = _connection.session;
     if (session == null) return;
@@ -319,7 +320,8 @@ class _MirrorScreenState extends State<MirrorScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Forget this network?'),
         content: const Text(
-            'The mirror forgets its WiFi and opens the setup portal.'),
+            'The mirror forgets its Wi-Fi network. Use this phone’s '
+            'verified Bluetooth connection to choose a new network.'),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -460,9 +462,11 @@ class _MirrorScreenState extends State<MirrorScreen> {
       return;
     }
 
+    final payload = saved.toJson();
+    if (payload.isEmpty) return;
     setState(() => _bleBusy = true);
     try {
-      final status = await session.pushConfig(saved.toJson());
+      final status = await session.pushConfig(payload);
       _toast('Configured: $status');
     } catch (e) {
       _handleError(e, 'configure');
@@ -579,7 +583,7 @@ class _MirrorScreenState extends State<MirrorScreen> {
           'brightness override.',
       'Lose the layout pushed to it; the panel falls back to the factory '
           'layout shipped inside the firmware.',
-      'Restart into setup mode, needing to be configured from scratch.',
+      'Revoke all owner phones. Pair again after the mirror restarts.',
     ];
     final proceed = await showDialog<bool>(
       context: context,
@@ -718,6 +722,8 @@ class _MirrorScreenState extends State<MirrorScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(message, style: const TextStyle(color: Colors.grey)),
+        TextButton.icon(onPressed: () => showOwnerPairingHelp(context),
+            icon: const Icon(Icons.help_outline), label: const Text('Pairing help')),
         if (_device.bleId != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -995,11 +1001,9 @@ class _WifiSetupDialogState extends State<_WifiSetupDialog> {
 /// temperature unit. Only reachable over BLE, per the owner's decision.
 ///
 /// The location controls are the setup wizard's own [LocationPicker], so the
-/// three sources (ZIP/city, this device's GPS, a map pin) and the timezone
-/// lookup behind them behave identically on both surfaces. The picker is
-/// prefilled with the device's stored point when its numbers parse; saving
-/// rounds to five decimal places, which is what the wizard pushes too, so a
-/// device whose stored value carries more precision is rounded here.
+/// sources and their disclosures behave identically on both surfaces. A
+/// stored point is a prefill, not consent to send it again. Only changes are
+/// included in the partial configuration.
 class MirrorConfigDialog extends StatefulWidget {
   const MirrorConfigDialog({
     super.key,
@@ -1037,15 +1041,13 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
   /// overwrites it.
   bool _tzTouched = false;
 
-  /// True when the picker's zone could not be turned into a POSIX string (or
-  /// the lookup failed), so nothing was prefilled and the owner is told.
-  bool _tzUnmapped = false;
+  late final LocationChoice? _storedChoice;
+  late final LocationChoice? _storedFrom;
+  late final LocationChoice? _storedTo;
 
-  /// The picker's choice; null when the owner has not chosen a point.
+  /// Pending edits, distinct from the read-only prefills.
   LocationChoice? _choice;
 
-  /// The commute's endpoints, null until the owner picks them (or the device
-  /// already holds a route).
   LocationChoice? _routeFrom;
   LocationChoice? _routeTo;
 
@@ -1056,33 +1058,21 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
   /// the toggle is there because the owner usually pastes the key.
   bool _revealKey = false;
 
-  /// Display settings default to the device's factory values (12-hour,
-  /// Fahrenheit) when the device could not be prefilled. They are always
-  /// pushed: unlike the location there is no "unchanged" empty state for a
-  /// choice, and the defaults match a fresh mirror.
-  late bool _clock12h;
-  late bool _tempF;
+  bool? _clock12h;
+  bool? _tempF;
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initial;
-    _clock12h = initial?.clock12h ?? true;
-    _tempF = initial?.tempF ?? true;
-    final tz = initial?.timezone;
-    final presetValues = kTimezonePresets.map((p) => p.tz).toSet();
-    if (tz != null && presetValues.contains(tz)) {
-      _presetTz = tz;
-    } else {
-      // A non-empty value that matches no preset is a custom string; either
-      // way the dropdown must not receive a value it has no item for.
-      _presetTz = tz == null ? null : '';
-    }
-    _tzCustom = TextEditingController(text: tz ?? '');
-    _choice = _initialChoice(initial);
+    _clock12h = initial?.clock12h;
+    _tempF = initial?.tempF;
+    _tzCustom = TextEditingController();
+    _showTimezone(initial?.timezone);
+    _storedChoice = _initialChoice(initial);
     _routeLabel = TextEditingController(text: initial?.routeLabel ?? '');
-    _routeFrom = _routeChoice(initial?.routeFrom);
-    _routeTo = _routeChoice(initial?.routeTo);
+    _storedFrom = _routeChoice(initial?.routeFrom);
+    _storedTo = _routeChoice(initial?.routeTo);
   }
 
   @override
@@ -1114,10 +1104,7 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
       : '${choice.latitude.toStringAsFixed(5)},'
           '${choice.longitude.toStringAsFixed(5)}';
 
-  /// The picker prefill: the device's stored point, when both numbers parse
-  /// and are in range. No timezone: the dialog has no zone source until a
-  /// lookup runs, and the picker asks for one only when the owner changes the
-  /// location.
+  /// The picker can display the saved point without resolving or resending it.
   LocationChoice? _initialChoice(MirrorConfig? initial) {
     final lat = double.tryParse(initial?.latitude ?? '');
     final lon = double.tryParse(initial?.longitude ?? '');
@@ -1130,58 +1117,51 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
     );
   }
 
-  /// Prefill the timezone from the picker's choice, unless the owner already
-  /// changed the control. Mutates state; callers wrap in setState.
-  void _deriveFromChoice() {
-    final choice = _choice;
-    if (choice == null) return;
-    final tz = posixTzForIana(choice.timezoneIana);
-    _tzUnmapped = tz == null;
-    if (tz == null || _tzTouched) return;
-    final presetValues = kTimezonePresets.map((p) => p.tz).toSet();
-    if (presetValues.contains(tz)) {
-      _presetTz = tz;
-    } else {
-      _presetTz = '';
-      _tzCustom.text = tz;
-    }
+  void _showTimezone(String? tz) {
+    _presetTz = tz == null || kTimezonePresets.any((p) => p.tz == tz) ? tz : '';
+    _tzCustom.text = _presetTz == '' ? tz! : '';
   }
 
-  void _onLocationChanged(LocationChoice choice) {
+  void _onLocationChanged(LocationChoice? choice) {
     setState(() {
       _choice = choice;
-      // Runs again when the zone arrives after the choice, which is how a GPS
-      // fix or a pin gets a timezone into this dropdown.
-      _deriveFromChoice();
+      if (!_tzTouched) {
+        _showTimezone(
+            posixTzForIana(choice?.timezoneIana) ?? widget.initial?.timezone);
+      }
     });
   }
 
   String? get _timezone {
-    if (_presetTz == null || _presetTz!.isEmpty) {
-      final custom = _tzCustom.text.trim();
-      return custom.isEmpty ? null : custom;
-    }
-    return _presetTz;
+    if (_presetTz != '') return _presetTz;
+    final custom = _tzCustom.text.trim();
+    return custom.isEmpty ? null : custom;
   }
 
   MirrorConfig _collect() {
     final place = _choice?.place.trim() ?? '';
+    // Editing just the label or timezone must not round and resend a stored
+    // point, which can be more precise than the dialog's coordinate label.
+    final point = _choice?.latitude == _storedChoice?.latitude &&
+            _choice?.longitude == _storedChoice?.longitude
+        ? null
+        : _choice;
+    final initial = widget.initial;
     final label = _routeLabel.text.trim();
     final key = _trafficKey.text.trim();
+    final tz = _timezone;
     return MirrorConfig(
-      timezone: _timezone,
-      latitude: _choice?.latitude.toStringAsFixed(5),
-      longitude: _choice?.longitude.toStringAsFixed(5),
-      place: place.isEmpty
+      timezone: tz == initial?.timezone ? null : tz,
+      latitude: point?.latitude.toStringAsFixed(5),
+      longitude: point?.longitude.toStringAsFixed(5),
+      place: place.isEmpty || place == initial?.place
           ? null
           : (place.length <= 23 ? place : place.substring(0, 23)),
-      clock12h: _clock12h,
-      tempF: _tempF,
-      // Null while the owner has not chosen an end, so an untouched dialog
-      // leaves the device's stored route alone.
+      clock12h: _clock12h == initial?.clock12h ? null : _clock12h,
+      tempF: _tempF == initial?.tempF ? null : _tempF,
       routeFrom: _routePoint(_routeFrom),
       routeTo: _routePoint(_routeTo),
-      routeLabel: label.isEmpty
+      routeLabel: label.isEmpty || label == initial?.routeLabel
           ? null
           : (label.length <= 15 ? label : label.substring(0, 15)),
       // Blank keeps the stored key rather than clearing it: the device never
@@ -1213,6 +1193,10 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Timezone'),
               items: <DropdownMenuItem<String?>>[
+                const DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text('Keep mirror timezone'),
+                ),
                 for (final p in kTimezonePresets)
                   DropdownMenuItem<String?>(
                     value: p.tz,
@@ -1225,19 +1209,15 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
               ],
               onChanged: (value) => setState(() {
                 _tzTouched = true;
-                _presetTz = value;
+                if (value == null) {
+                  _showTimezone(widget.initial?.timezone);
+                } else {
+                  _presetTz = value;
+                }
               }),
             ),
-            if (_tzUnmapped && _timezone == null)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text(
-                  'Could not set the timezone from this location; '
-                  'choose one here.',
-                  style: TextStyle(color: Colors.grey, fontSize: 12),
-                ),
-              ),
-            if (_presetTz == null || _presetTz!.isEmpty)
+            const SizedBox(height: 12),
+            if (_presetTz == '')
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: TextField(
@@ -1249,9 +1229,17 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
                   ),
                 ),
               ),
-            const SizedBox(height: 8),
+            const Text('Mirror location',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: Text('Save sends a new location and place name to your '
+                  'mirror over Bluetooth. The mirror sends the coordinates '
+                  'to Open-Meteo for weather and air quality.'),
+            ),
             LocationPicker(
-              initial: _choice,
+              initial: _storedChoice,
+              keepLabel: 'Keep mirror location',
               geocode: widget.geocode,
               timezoneLookup: widget.timezoneLookup,
               deviceLocation: widget.deviceLocation,
@@ -1266,8 +1254,9 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
                 ButtonSegment<bool>(value: true, label: Text('12-hour clock')),
                 ButtonSegment<bool>(value: false, label: Text('24-hour clock')),
               ],
-              selected: <bool>{_clock12h},
-              onSelectionChanged: (s) => setState(() => _clock12h = s.first),
+              emptySelectionAllowed: true,
+              selected: {if (_clock12h case final value?) value},
+              onSelectionChanged: (s) => setState(() => _clock12h = s.firstOrNull),
             ),
             const SizedBox(height: 8),
             SegmentedButton<bool>(
@@ -1277,8 +1266,9 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
                 ButtonSegment<bool>(value: true, label: Text('Fahrenheit')),
                 ButtonSegment<bool>(value: false, label: Text('Celsius')),
               ],
-              selected: <bool>{_tempF},
-              onSelectionChanged: (s) => setState(() => _tempF = s.first),
+              emptySelectionAllowed: true,
+              selected: {if (_tempF case final value?) value},
+              onSelectionChanged: (s) => setState(() => _tempF = s.firstOrNull),
             ),
             const Divider(height: 24),
             const Text('Commute',
@@ -1286,15 +1276,16 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
             const Padding(
               padding: EdgeInsets.only(top: 4, bottom: 8),
               child: Text(
-                'Optional: the traffic widget reports on this drive.',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
+                'Save sends new endpoints and any new routing key to your '
+                'mirror over Bluetooth. For a configured commute, the mirror '
+                'sends both endpoints and its key to TomTom for travel times.',
               ),
             ),
             const Text('From', style: TextStyle(fontSize: 13)),
             LocationPicker(
-              initial: _routeFrom,
+              initial: _storedFrom,
+              keepLabel: 'Keep saved origin',
               geocode: widget.geocode,
-              timezoneLookup: widget.timezoneLookup,
               deviceLocation: widget.deviceLocation,
               pickOnMap: widget.pickOnMap,
               onChanged: (choice) => setState(() => _routeFrom = choice),
@@ -1302,9 +1293,9 @@ class _MirrorConfigDialogState extends State<MirrorConfigDialog> {
             const SizedBox(height: 12),
             const Text('To', style: TextStyle(fontSize: 13)),
             LocationPicker(
-              initial: _routeTo,
+              initial: _storedTo,
+              keepLabel: 'Keep saved destination',
               geocode: widget.geocode,
-              timezoneLookup: widget.timezoneLookup,
               deviceLocation: widget.deviceLocation,
               pickOnMap: widget.pickOnMap,
               onChanged: (choice) => setState(() => _routeTo = choice),

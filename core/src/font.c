@@ -96,8 +96,9 @@ static int digit_padding(unsigned char ch, int width, int digit_cell)
     return digit_cell && ch >= '0' && ch <= '9' ? digit_cell - width : 0;
 }
 
-static int text_width_1x(const ml_font *f, const char *s, int digit_cell)
+int ml_text_width_1x(const ml_font *f, const char *s, int digit_cell)
 {
+    if (!f || !s) return 0;
     int total = 0;
     bool first = true;
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
@@ -119,14 +120,13 @@ ml_tabular_metrics ml_text_measure_tabular(const ml_font *f, const char *s)
         const int idx = glyph_index(f, (unsigned char)ch);
         if (idx >= 0 && f->widths[idx] > m.digit_cell) m.digit_cell = f->widths[idx];
     }
-    m.width_1x = text_width_1x(f, s, m.digit_cell);
+    m.width_1x = ml_text_width_1x(f, s, m.digit_cell);
     return m;
 }
 
 int ml_text_width(const ml_font *f, const char *s, int scale_q8)
 {
-    if (!f || !s) return 0;
-    return (text_width_1x(f, s, 0) * normalized_scale(f, scale_q8) + 128) / 256;
+    return (ml_text_width_1x(f, s, 0) * normalized_scale(f, scale_q8) + 128) / 256;
 }
 
 int ml_text_height(const ml_font *f, int scale_q8)
@@ -208,11 +208,13 @@ static void splat(ml_canvas *c, int fx, int fy, int scale_q8, ml_rgb color)
     const int y1 = fy + scale_q8;
 
     for (int py = fy >> 8; py <= (y1 - 1) >> 8; py++) {
-        const int row_end = (py + 1) << 8;
-        const int oy = (y1 < row_end ? y1 : row_end) - (fy > (py << 8) ? fy : (py << 8));
+        const int row_start = py * ML_SCALE_1X;
+        const int row_end = row_start + ML_SCALE_1X;
+        const int oy = (y1 < row_end ? y1 : row_end) - (fy > row_start ? fy : row_start);
         for (int px = fx >> 8; px <= (x1 - 1) >> 8; px++) {
-            const int col_end = (px + 1) << 8;
-            const int ox = (x1 < col_end ? x1 : col_end) - (fx > (px << 8) ? fx : (px << 8));
+            const int col_start = px * ML_SCALE_1X;
+            const int col_end = col_start + ML_SCALE_1X;
+            const int ox = (x1 < col_end ? x1 : col_end) - (fx > col_start ? fx : col_start);
             const int cover = ox * oy;
             if (cover >= 65536)  ml_canvas_set(c, px, py, color);
             else if (cover > 0)  ml_canvas_blend(c, px, py, color,
@@ -364,97 +366,71 @@ int ml_text_draw(ml_canvas *c, const ml_font *f, int x, int y,
     return ml_text_draw_tabular(c, f, x, y, s, color, scale_q8, 0);
 }
 
-int ml_text_draw_clipped(ml_canvas *c, const ml_font *f, int x, int y,
-                         int max_w, const char *s, ml_rgb color, int scale_q8)
+int ml_text_draw_clipped_measured(ml_canvas *c, const ml_font *f, int x, int y,
+                                  int max_w, const char *s, ml_rgb color, int scale_q8,
+                                  ml_tabular_metrics metrics)
 {
-    if (!c || !f || !s || max_w <= 0) return 0;
+    if (!c || !f || !s || !*s || max_w <= 0) return 0;
     scale_q8 = normalized_scale(f, scale_q8);
 
-    /* Single colour tints every plane, as in ml_text_draw. */
-    ml_rgb pal[4];
-    for (int i = 0; i < 4; i++) pal[i] = color;
-    const int planes = f->planes < 1 ? 1 : f->planes > 4 ? 4 : f->planes;
+    /* A numeric row reserves even the last fractional column; ordinary rows
+     * keep their historical nearest-pixel check. */
+    const int64_t full_q8 = (int64_t)metrics.width_1x * scale_q8;
+    const int bias = metrics.digit_cell ? ML_SCALE_1X - 1 : ML_SCALE_1X / 2;
+    if ((full_q8 + bias) / ML_SCALE_1X <= max_w)
+        return ml_text_draw_tabular(c, f, x, y, s, color, scale_q8, metrics.digit_cell);
 
-    /* Fast path: it fits, so draw it whole and skip the truncation logic. */
-    if (ml_text_width(f, s, scale_q8) <= max_w) {
-        return ml_text_draw(c, f, x, y, s, color, scale_q8);
+    /* Keep the pen in the blitter's units: pixels for block replication, Q8
+     * for fractional coverage. In particular, center only after scaling. */
+    const bool whole = (scale_q8 & 255) == 0;
+    const int unit = whole ? 1 : ML_SCALE_1X;
+    const int scale = whole ? scale_q8 / ML_SCALE_1X : scale_q8;
+    const int origin = x * unit;
+    const int gap = f->gap * scale;
+    const int marker_w = 4 * scale;  /* dots at pen+1 and pen+3, each a unit wide */
+    int budget = max_w * unit - marker_w;
+    if (budget < 0) budget = 0;
+
+    const ml_rgb pal[4] = {color, color, color, color};
+    const int planes = f->planes < 1 ? 1 : f->planes > 4 ? 4 : f->planes;
+    int kept = 0, leading_gap = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        const int idx = glyph_index(f, *p);
+        if (idx < 0) continue;
+        const int width = f->widths[idx];
+        const int extra = digit_padding(*p, width, metrics.digit_cell);
+        const int start = kept + leading_gap;
+        const int next = start + (width + extra) * scale;
+        if (next > budget) break;
+
+        const int left = origin + start + (extra * scale) / 2;
+        if (whole) draw_glyph_whole(c, f, idx, left, y, pal, planes, scale);
+        else       draw_glyph_frac(c, f, idx, left, y, pal, planes, scale);
+        kept = next;
+        leading_gap = gap;
     }
 
-    if ((scale_q8 & 255) == 0) {
-        const int scale = scale_q8 >> 8;
-
-        /*
-         * It does not fit. Reserve room for the ellipsis marker and draw as many
-         * whole glyphs as fit before it. A marker beats a half-drawn glyph, which
-         * at this size reads as a different letter entirely.
-         *
-         * The marker spans 4px, not 2: its dots sit at pen+1 and pen+3. Reserving
-         * only the ink width would push the second dot past the right edge, where
-         * it gets clipped and the marker reads as a single dot.
-         */
-        const int marker_w = 4 * scale;
-        int budget = max_w - marker_w;
-        if (budget < 0) budget = 0;
-
-        int pen = x;
-        bool first = true;
-        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-            int idx = glyph_index(f, *p);
-            if (idx < 0) continue;
-
-            int advance = (f->widths[idx] + (first ? 0 : f->gap)) * scale;
-            if (pen - x + advance > budget) break;
-
-            if (!first) pen += f->gap * scale;
-            pen += draw_glyph_whole(c, f, idx, pen, y, pal, planes, scale);
-            first = false;
-        }
-
-        /*
-         * Two dots on the baseline row. One pixel would vanish, three would not fit.
-         * The dots scale with the text: a single pixel next to 3x glyphs reads as
-         * dirt on the panel rather than as a truncation marker.
-         */
-        int marker_y  = y + (f->baseline - 1) * scale;
-        int last_row  = y + (f->height - 1) * scale;
-        if (marker_y > last_row) marker_y = last_row;
-
+    const int pen = origin + kept;
+    const int baseline = f->baseline < f->height ? f->baseline : f->height;
+    const int marker_y = y * unit + (baseline - 1) * scale;
+    if (whole) {
         for (int sy = 0; sy < scale; sy++) {
             for (int sx = 0; sx < scale; sx++) {
-                ml_canvas_set(c, pen + 1 * scale + sx, marker_y + sy, color);
+                ml_canvas_set(c, pen + scale + sx, marker_y + sy, color);
                 ml_canvas_set(c, pen + 3 * scale + sx, marker_y + sy, color);
             }
         }
-
-        return (pen + 4 * scale) - x;
+        return kept + marker_w;
     }
+    splat(c, pen + scale, marker_y, scale, color);
+    splat(c, pen + 3 * scale, marker_y, scale, color);
+    return (kept + marker_w + 128) >> 8;
+}
 
-    /* The same truncation in q8: the budget, the advances and the marker all
-     * track the fractional scale exactly. */
-    const int marker_w = 4 * scale_q8;
-    int budget = (max_w << 8) - marker_w;
-    if (budget < 0) budget = 0;
-
-    int pen = x << 8;
-    bool first = true;
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        int idx = glyph_index(f, *p);
-        if (idx < 0) continue;
-
-        int advance = (f->widths[idx] + (first ? 0 : f->gap)) * scale_q8;
-        if (pen - (x << 8) + advance > budget) break;
-
-        if (!first) pen += f->gap * scale_q8;
-        pen += draw_glyph_frac(c, f, idx, pen, y, pal, planes, scale_q8);
-        first = false;
-    }
-
-    int marker_y = (y << 8) + (f->baseline - 1) * scale_q8;
-    int last_row = (y << 8) + (f->height - 1) * scale_q8;
-    if (marker_y > last_row) marker_y = last_row;
-
-    splat(c, pen + 1 * scale_q8, marker_y, scale_q8, color);
-    splat(c, pen + 3 * scale_q8, marker_y, scale_q8, color);
-
-    return (pen + marker_w - (x << 8) + 128) >> 8;
+int ml_text_draw_clipped(ml_canvas *c, const ml_font *f, int x, int y,
+                         int max_w, const char *s, ml_rgb color, int scale_q8)
+{
+    if (!c || max_w <= 0) return 0;
+    const ml_tabular_metrics metrics = {ml_text_width_1x(f, s, 0), 0};
+    return ml_text_draw_clipped_measured(c, f, x, y, max_w, s, color, scale_q8, metrics);
 }

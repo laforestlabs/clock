@@ -1,24 +1,54 @@
-// MirrorLan against a real HttpServer on loopback: status parsing, layout
-// GET/PUT round-trip (with a real stock layout, the same file the firmware
-// embeds), diag/error mapping, and OTA upload byte-identity with monotonic
-// progress. The fake server implements the same contract as
-// firmware/main/net/api_server.c and net/ota.c.
+// Exercise the production TLS handshake, pin check, authorization and wire
+// framing against a loopback mirror. Nothing here reaches a physical device.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mirror_designer/src/services/mirror_display.dart';
 import 'package:mirror_designer/src/services/mirror_lan.dart';
+import 'package:mirror_designer/src/services/mirror_owner.dart';
+
+const _id = 'aabbccddeeff';
+
+/// No private key, bearer or certificate is shipped with these tests. The
+/// generated files live only in this suite's temporary directory.
+Future<({SecurityContext context, MirrorOwner owner})> testIdentity(Directory dir) async {
+  final key = '${dir.path}/key.pem';
+  final cert = File('${dir.path}/cert.pem');
+  final result = await Process.run('openssl', [
+    'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+    '-nodes', '-days', '1', '-subj', '/CN=mirror-loopback-test',
+    '-keyout', key, '-out', cert.path,
+  ]);
+  if (result.exitCode != 0) throw StateError('Could not generate the loopback test certificate.');
+  final der = base64Decode((await cert.readAsLines()).where((s) => !s.startsWith('-----')).join());
+  final random = Random.secure();
+  final token = List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  final context = SecurityContext()
+    ..useCertificateChain(cert.path)
+    ..usePrivateKey(key);
+  return (
+    context: context,
+    owner: MirrorOwner(id: _id, pin: sha256.convert(der).toString(), token: token),
+  );
+}
 
 class FakeMirror {
-  FakeMirror();
+  FakeMirror(this.context, this.token);
+
+  final SecurityContext context;
+  final String token;
+  Uri? redirect;
+  String statusId = _id;
+  int requests = 0;
 
   late final HttpServer server;
   String storedLayout = '';
-  final List<int> receivedOta = <int>[];
   int putCount = 0;
 
   /// What ESP-IDF's httpd computes from the request head. A chunked body has
@@ -52,8 +82,11 @@ class FakeMirror {
   String? imageHeightHeader;
 
   Future<void> start() async {
-    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.listen(_handle);
+    server = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, context);
+    server.listen(_handle, onError: (Object error) {
+      // A peer that rejects the certificate terminates the handshake.
+      if (error is! TlsException && error is! SocketException) throw error;
+    });
   }
 
   int get port => server.port;
@@ -86,10 +119,24 @@ class FakeMirror {
       // peer went away mid-response
     } on HttpException {
       // peer went away mid-response
+    } on TlsException {
+      // A bounded read may also close the TLS session mid-response.
     }
   }
 
   Future<void> _dispatch(HttpRequest req) async {
+    requests++;
+    if (req.headers.value(HttpHeaders.authorizationHeader) != 'Bearer $token') {
+      // A device must never get to reflect private information into an error.
+      await _reject(req, 401, 'test-private-response');
+      return;
+    }
+    final location = redirect;
+    if (location != null) {
+      req.response.statusCode = 302;
+      req.response.headers.set(HttpHeaders.locationHeader, location.toString());
+      return;
+    }
     switch ('${req.method} ${req.uri.path}') {
       case 'GET /api/status':
         req.response.headers.contentType = ContentType('application', 'json');
@@ -97,7 +144,7 @@ class FakeMirror {
           '{"version":"0.1.0","core":"v0.4.1","ip":"127.0.0.1","online":true,'
           '"rssi":-45,"uptime_s":1234,"layout":"mini",'
           '"width":$panelWidth,"height":$panelHeight,'
-          '"brightness":120,"id":"aabbccddeeff","name":"Mirror",'
+          '"brightness":120,"id":"$statusId","name":"Mirror",'
           '"display_api":1,"mode":"${gameActive ? 'games' : baseMode}",'
           '"base_mode":"$baseMode","picture_ready":${picture != null},'
           '"flip180":false}',
@@ -283,7 +330,7 @@ Future<RawRequest> readRawRequest(Socket socket) {
       headers,
       Uint8List.fromList(all.sublist(headEnd, headEnd + length)),
     ));
-    sub.cancel();
+    sub.pause();
   }, onError: (Object error) {
     if (!done.isCompleted) done.completeError(error);
   });
@@ -292,12 +339,13 @@ Future<RawRequest> readRawRequest(Socket socket) {
 
 /// Answers the next connection on [server] with [response] after recording how
 /// the request was framed.
-Future<RawRequest> serveOnce(ServerSocket server, String response) async {
+Future<RawRequest> serveOnce(SecureServerSocket server, String response) async {
   final socket = await server.first;
   final request = await readRawRequest(socket);
   socket.write(response);
   await socket.flush();
   await socket.close();
+  socket.destroy();
   return request;
 }
 
@@ -311,15 +359,113 @@ Future<String> readMiniLayout() => File(miniLayoutPath).readAsString();
 void main() {
   late FakeMirror fake;
   late MirrorLan lan;
+  late SecurityContext context;
+  late MirrorOwner owner;
+  MirrorOwner? enrolled;
+
+  MirrorLan at(int port) => MirrorLan.loopback(port,
+      ownerId: _id, readOwner: (id) async => id == _id ? enrolled : null);
+
+  setUpAll(() async {
+    final dir = await Directory.systemTemp.createTemp('mirror-tls-');
+    try {
+      final material = await testIdentity(dir);
+      context = material.context;
+      owner = material.owner;
+    } finally {
+      await dir.delete(recursive: true);
+    }
+  });
 
   setUp(() async {
-    fake = FakeMirror();
+    enrolled = owner;
+    fake = FakeMirror(context, owner.token);
     await fake.start();
-    lan = MirrorLan('127.0.0.1:${fake.port}');
+    lan = at(fake.port);
   });
 
   tearDown(() async {
     await fake.close();
+  });
+
+  test('an address without owner credentials receives no HTTP request', () async {
+    enrolled = null;
+    await expectLater(lan.status(), throwsA(isA<MirrorApiException>()));
+    await expectLater(lan.uploadPicture(pictureBytes(2, 1), width: 2, height: 1),
+        throwsA(isA<MirrorApiException>()));
+    expect(fake.requests, 0);
+  });
+
+  test('a credential for another selected ID cannot authorize a request', () async {
+    final other = MirrorLan.loopback(fake.port, ownerId: '001122334455',
+        readOwner: (_) async => owner);
+    await expectLater(other.putLayout('private'), throwsA(isA<MirrorApiException>()));
+    expect(fake.requests, 0);
+  });
+
+  test('a successful request does not cache a certificate or bearer for the next one', () async {
+    expect(await lan.reachable(), isTrue);
+    final before = fake.requests;
+    enrolled = MirrorOwner(id: _id, pin: sha256.convert([1]).toString(), token: owner.token);
+    await expectLater(lan.uploadPicture(pictureBytes(2, 1), width: 2, height: 1),
+        throwsA(isA<MirrorApiException>()));
+    expect(fake.requests, before, reason: 'bad pin: not even HTTP headers reached the peer');
+    enrolled = null;
+    expect(await lan.reachable(), isFalse);
+    expect(fake.requests, before, reason: 'Forget also takes effect on an existing client');
+  });
+
+  test('a status claiming another ID cannot make the chosen mirror reachable', () async {
+    fake.statusId = '001122334455';
+    expect(await lan.reachable(), isFalse);
+    await expectLater(lan.status(), throwsA(isA<MirrorApiException>()));
+    expect(fake.requests, 2);
+  });
+
+  test('a developer HTTP recording cannot capture an owner exchange', () async {
+    final wasLogging = HttpClient.enableTimelineLogging;
+    try {
+      HttpClient.enableTimelineLogging = true;
+      await expectLater(lan.uploadPicture(pictureBytes(2, 1), width: 2, height: 1),
+          throwsA(isA<MirrorApiException>()));
+      expect(fake.requests, 0);
+    } finally {
+      HttpClient.enableTimelineLogging = wasLogging;
+    }
+  });
+
+  test('private traffic goes directly to the mirror despite a configured proxy', () async {
+    var proxyLookups = 0;
+    const layout = '{"name":"private layout"}';
+    final result = await HttpOverrides.runZoned(
+      () => lan.putLayout(layout),
+      findProxyFromEnvironment: (uri, environment) {
+        proxyLookups++;
+        return 'PROXY 127.0.0.1:1';
+      },
+    );
+    expect(result.ok, isTrue);
+    expect(fake.storedLayout, layout);
+    expect(proxyLookups, 0);
+  });
+
+  test('redirect never reaches a second listener, even with the same certificate', () async {
+    final target = FakeMirror(context, owner.token);
+    await target.start();
+    addTearDown(target.close);
+    fake.redirect = Uri.https('127.0.0.1:${target.port}', '/api/status');
+    await expectLater(lan.status(), throwsA(isA<MirrorApiException>()
+        .having((e) => e.statusCode, 'HTTP status', 302)));
+    expect(fake.requests, 1);
+    expect(target.requests, 0);
+  });
+
+  test('a rejected bearer exposes the status, not the response body', () async {
+    enrolled = MirrorOwner(id: _id, pin: owner.pin, token: sha256.convert([2]).toString());
+    await expectLater(lan.getLayout(), throwsA(isA<MirrorApiException>()
+        .having((e) => e.statusCode, 'HTTP status', 401)
+        .having((e) => e.message, 'redacted message', isNot(contains('test-private-response')))));
+    expect(fake.requests, 1);
   });
 
   group('status', () {
@@ -400,10 +546,11 @@ void main() {
       expect(await lan.getLayout(), mini);
     });
 
-    test('malformed layout maps to ok:false with the server error', () async {
+    test('a refused layout reports an error without echoing its contents', () async {
       final result = await lan.putLayout('{not json');
       expect(result.ok, isFalse);
-      expect(result.error, 'bad json');
+      expect(result.error, contains('400'));
+      expect(result.error, isNot(contains('bad json')));
       expect(fake.putCount, 1);
     });
   });
@@ -416,25 +563,17 @@ void main() {
     test('false when nothing is listening on that port', () async {
       // Learn a free port, then close it: a closed loopback port refuses
       // immediately, which is the "wrong address, or the mirror is down" case.
-      final probe = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final dead = MirrorLan('127.0.0.1:${probe.port}');
+      final probe = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, context);
+      final dead = at(probe.port);
       await probe.close(force: true);
 
       expect(
           await dead.reachable(timeout: const Duration(seconds: 2)), isFalse);
     });
 
-    test('false when the packets go nowhere', () async {
-      // TEST-NET-1 (RFC 5737) routes nowhere, so the connect fails or times
-      // out — both mean unreachable. This is the shape of the failure a VPN
-      // that captures the LAN produces: the phone is connected, the Bluetooth
-      // link works, and the SYN disappears into the tunnel.
-      final tunneled = MirrorLan('192.0.2.1:80');
-
-      expect(
-        await tunneled.reachable(timeout: const Duration(milliseconds: 500)),
-        isFalse,
-      );
+    test('a non-HTTPS port in a saved address cannot be probed', () async {
+      final legacy = MirrorLan('127.0.0.1:80', ownerId: _id, readOwner: (_) async => owner);
+      expect(await legacy.reachable(), isFalse);
     });
   });
 
@@ -521,8 +660,8 @@ void main() {
     });
 
     test('normalises an unreachable mirror to its own failure type', () async {
-      final probe = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      final dead = MirrorLan('127.0.0.1:${probe.port}');
+      final probe = await HttpServer.bindSecure(InternetAddress.loopbackIPv4, 0, context);
+      final dead = at(probe.port);
       await probe.close(force: true);
 
       await expectLater(dead.frame(), throwsA(isA<MirrorApiException>()));
@@ -585,7 +724,7 @@ void main() {
     });
 
     test('maps an unreadable result document to a format failure', () async {
-      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final server = await SecureServerSocket.bind(InternetAddress.loopbackIPv4, 0, context);
       addTearDown(() => server.close());
       final served = serveOnce(
         server,
@@ -598,7 +737,7 @@ void main() {
       );
 
       await expectLater(
-        MirrorLan('127.0.0.1:${server.port}').setDisplayMode(DisplayMode.clock),
+        at(server.port).setDisplayMode(DisplayMode.clock),
         throwsA(isA<MirrorApiException>()),
       );
       final request = await served;
@@ -668,7 +807,7 @@ void main() {
       // The raw peer sees the framing ESP-IDF's httpd sees. A chunked body
       // would arrive with content_len 0 and be refused as an empty upload,
       // which a Dart HttpServer would hide.
-      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final server = await SecureServerSocket.bind(InternetAddress.loopbackIPv4, 0, context);
       addTearDown(() => server.close());
       const result =
           '{"ok":true,"mode":"picture","base_mode":"picture","picture_ready":true}';
@@ -683,7 +822,7 @@ void main() {
       );
       final rgb = pictureBytes(64, 32);
 
-      final display = await MirrorLan('127.0.0.1:${server.port}')
+      final display = await at(server.port)
           .uploadPicture(rgb, width: 64, height: 32);
       final request = await served;
 

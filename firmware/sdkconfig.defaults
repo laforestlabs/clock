@@ -4,8 +4,7 @@
 # checkout. Note that confgen only seeds sdkconfig from defaults when the file
 # does not exist yet: after changing a default, delete firmware/sdkconfig (or
 # regenerate it) for the new value to take effect. Home WiFi credentials are
-# never compiled in: the owner enters them through the setup portal on first
-# boot and they are stored in the device's NVS.
+# never compiled in: only paired owners provision the station.
 
 CONFIG_IDF_TARGET="esp32s3"
 
@@ -82,14 +81,20 @@ CONFIG_SPIFFS_USE_MAGIC_LENGTH=y
 # valid is reverted by the boot loader on the next boot.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
-# Bluetooth: NimBLE in peripheral-only mode for the phone's config + layout
-# push and for its game controllers. Two connections, no pairing: a
-# two-player game is one phone per player, so two links must be up at once.
-# The controller enforces the limit itself, which is also the security
-# boundary: while both phones hold a link a third central is refused, so it
-# cannot reach the mirror's config, WiFi or OTA surface. Explicit chunking on
-# the client means data writes are always within the negotiated MTU; the
-# preferred MTU just sets how big a chunk can be.
+# Two explicitly enrolled owners can play together. Per-link authorization
+# also requires the persisted identity and a 128-bit authenticated SC bond.
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=y
+CONFIG_BT_NIMBLE_LL_CFG_FEAT_LE_ENCRYPTION=y
+CONFIG_BT_NIMBLE_SM_SC=y
+CONFIG_BT_NIMBLE_SM_LEGACY=n
+CONFIG_BT_NIMBLE_SM_SC_DEBUG_KEYS=n
+CONFIG_BT_NIMBLE_SM_SC_ONLY=1
+CONFIG_BT_NIMBLE_SM_LVL=4
+CONFIG_BT_NIMBLE_NVS_PERSIST=y
+CONFIG_BT_NIMBLE_MAX_BONDS=2
+CONFIG_BT_NIMBLE_HANDLE_REPEAT_PAIRING_DELETION=n
+CONFIG_BT_NIMBLE_LOG_LEVEL_ERROR=y
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
 CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
@@ -112,29 +117,25 @@ CONFIG_BT_CTRL_BLE_MAX_ACT=3
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
 CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=10
 CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=16
-# mbedTLS: the weather TLS handshake needs contiguous internal RAM, which is
-# scarce after panel DMA, WiFi and the BT controller. The default 16KB record
-# buffers mean mbedtls_ssl_setup returns ALLOC_FAILED and the clock never shows
-# weather. 4KB records stream the ~1.5KB Open-Meteo response fine; dynamic
-# buffers allocate them lazily so ssl_setup itself only needs a few KB. Even
-# then the 4096-bit root signature check runs out of MPI memory mid-handshake,
-# so all mbedTLS allocations live in PSRAM. The mirror's only TLS traffic is
-# that one provider.
-#
-# Living in PSRAM is not free: the hardware AES path cannot read a PSRAM record
-# buffer, so it stages each one through an internal DMA-capable buffer. That
-# allocation is what fails when the internal pool is exhausted, which is why
-# the WiFi and BLE budgets above matter to a TLS handshake. Measured with
-# those budgets and one BLE link: 28KB free and a 20KB largest block after the
-# BT stack comes up, against 5KB/1.6KB at the ESP-IDF defaults. The second
-# link spends more of the same margin, and that figure is not yet measured on
-# a board: watch the boot line, and see the "internal RAM" note in
-# firmware/README.md for what it has to stay above.
-CONFIG_MBEDTLS_SSL_MAX_CONTENT_LEN=4096
-CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
-CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096
+# A phone may send full-length TLS records for a photo or layout. Keep the
+# fixed server buffers in PSRAM; provider clients use the same allocator.
+CONFIG_ESP_HTTPS_SERVER_ENABLE=y
+CONFIG_HTTPD_LOG_PURGE_DATA=n
+CONFIG_MBEDTLS_TLS_SERVER_AND_CLIENT=y
+CONFIG_MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA=y
+CONFIG_MBEDTLS_ECP_DP_SECP256R1_ENABLED=y
+CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=n
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
 CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# Provider TLS must verify the chain AND the certificate validity dates.
+# The default mbedTLS configuration ignores dates. Protocol dumps can expose
+# decrypted provider requests and responses; use the app's status/error logs.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_HAVE_TIME=y
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+CONFIG_MBEDTLS_DEBUG=n
 # NimBLE host memory (msys pools, ACL buffers, GATT db) lives in PSRAM.
 # Internal DRAM is nearly exhausted by the panel's DMA buffers, WiFi and the
 # BT controller, and the NimBLE host task needs 4KB of it. Without this, either

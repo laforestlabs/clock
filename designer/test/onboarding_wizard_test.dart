@@ -8,10 +8,12 @@
 // position in any of it, which is the whole point of the injected seams on
 // MirrorOnboardingPage.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mirror_designer/src/services/device_location.dart';
 import 'package:mirror_designer/src/services/mirror_location.dart';
@@ -93,10 +95,26 @@ void main() {
     await tester.pump();
   }
 
+  Future<void> tapVisible(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.tap(target);
+    await tester.pump();
+  }
+
+  Future<void> confirm(WidgetTester tester, String action) async {
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog).last,
+        matching: find.widgetWithText(FilledButton, action)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
   testWidgets('full walkthrough: WiFi, ZIP search, derived display step',
       (tester) async {
     WifiConfig? pushedWifi;
     Map<String, dynamic>? pushedConfig;
+    final requests = <Uri>[];
 
     await open(
       tester,
@@ -112,7 +130,10 @@ void main() {
         },
         wifiAwait: () async =>
             const BleWifiResult(connected: true, detail: '192.168.1.9'),
-        geocode: (q) async => _parse(_zipJson),
+        geocode: (q) => geocodeSearch(q, fetcher: (uri) async {
+          requests.add(uri);
+          return _zipJson;
+        }),
         // The geocoder's hit carries its own zone; asking again would be a
         // second provider round trip for nothing.
         timezoneLookup: (lat, lon) async =>
@@ -140,22 +161,30 @@ void main() {
     expect(pushedWifi!.ssid, 'CafeNet');
     // A confirmed join continues by itself: no second tap, and no note the
     // owner has nothing to do about.
-    expect(find.textContaining('Weather is fetched for a point'), findsOne);
+    expect(queryField(), findsOne);
 
     // Step 3: the ZIP resolves to a candidate list; pick the first hit.
     await tester.enterText(queryField(), '94105');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Find'));
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(requests, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(requests, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Find'));
+    await confirm(tester, 'Search Open-Meteo');
+    expect(requests.single.scheme, 'https');
+    expect(requests.single.host, 'geocoding-api.open-meteo.com');
+    expect(requests.single.queryParameters['name'], '94105');
     expect(find.text('Did you mean:'), findsOne);
-    await tester.tap(find.text('San Francisco, California, United States'));
+    await tapVisible(tester, find.text('San Francisco, California, United States'));
     await tester.pump();
     // The card shows what will be pushed; the place label prefills from the
     // selection.
     expect(find.text('37.77493, -122.41942'), findsOne);
     expect(placeLabel(tester), 'San Francisco');
-    await tester.tap(primary('Continue'));
+    await tester.tap(primary('Use location'));
     await tester.pump();
     await tester.pump();
 
@@ -181,19 +210,22 @@ void main() {
   testWidgets('a map pin carries coordinates, the default label and a zone',
       (tester) async {
     Map<String, dynamic>? pushedConfig;
+    final maps = <LatLng?>[];
+    final timezones = <Uri>[];
     await open(
       tester,
       MirrorOnboardingPage(
         includeWifi: false,
         geocode: (q) async => fail('search must not run when pinning'),
-        timezoneLookup: (lat, lon) async {
-          // The pin is the only thing the reverse lookup can be asked about.
-          expect(lat, closeTo(52.52437, 1e-9));
-          expect(lon, closeTo(13.41053, 1e-9));
-          return 'Europe/Berlin';
+        timezoneLookup: (lat, lon) =>
+            timezoneIanaForCoordinates(lat, lon, fetcher: (uri) async {
+          timezones.add(uri);
+          return '{"timezone":"Europe/Berlin"}';
+        }),
+        pickOnMap: (context, {initial}) async {
+          maps.add(initial);
+          return const LatLng(52.52437, 13.41053);
         },
-        pickOnMap: (context, {initial}) async =>
-            const LatLng(52.52437, 13.41053),
         configPush: (json) async {
           pushedConfig = json;
           return 'config ok';
@@ -205,11 +237,22 @@ void main() {
     await tester.tap(find.text('Map'));
     await tester.pump();
     await tester.tap(find.text('Pin it on a map'));
-    await tester.pump();
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(maps, isEmpty);
+    await confirm(tester, 'Load map');
+    expect(maps, <LatLng?>[null]);
+    expect(timezones, isEmpty);
     expect(find.text('52.52437, 13.41053'), findsOne);
     expect(placeLabel(tester), 'Home');
-    await tester.tap(primary('Continue'));
+    await tapVisible(tester, find.text('Look up timezone'));
+    expect(timezones, isEmpty);
+    await confirm(tester, 'Send coordinates');
+    expect(timezones.single.scheme, 'https');
+    expect(timezones.single.host, 'api.open-meteo.com');
+    expect(timezones.single.queryParameters, {
+      'latitude': '52.52', 'longitude': '13.41', 'timezone': 'auto',
+    });
+    await tester.tap(primary('Use location'));
     await tester.pump();
     await tester.pump();
 
@@ -222,19 +265,22 @@ void main() {
     expect(pushedConfig!['longitude'], '13.41053');
     expect(pushedConfig!['place'], 'Home');
     expect(pushedConfig!['timezone'], 'CET-1CEST,M3.5.0,M10.5.0/3');
-    expect(pushedConfig!['temp_unit'], 'F');
+    expect(pushedConfig!.containsKey('temp_unit'), isFalse);
   });
 
-  testWidgets('GPS fills the coordinates and the default label',
+  testWidgets('GPS uses an approximate point without a timezone lookup',
       (tester) async {
     Map<String, dynamic>? pushedConfig;
+    final previous = GeolocatorPlatform.instance;
+    final locator = _PhonePosition();
+    GeolocatorPlatform.instance = locator;
+    addTearDown(() => GeolocatorPlatform.instance = previous);
     await open(
       tester,
       MirrorOnboardingPage(
         includeWifi: false,
         geocode: (q) async => fail('search must not run for GPS'),
-        deviceLocation: () async => const LatLng(48.8584, 2.2945),
-        timezoneLookup: (lat, lon) async => 'Europe/Paris',
+        timezoneLookup: (lat, lon) async => fail('GPS does not send a point'),
         configPush: (json) async {
           pushedConfig = json;
           return 'config ok';
@@ -249,20 +295,21 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('48.85840, 2.29450'), findsOne);
+    expect(locator.accuracy, LocationAccuracy.low);
+    expect(find.text('48.86000, 2.29000'), findsOne);
     expect(placeLabel(tester), 'Home');
     // Nothing pages on its own here: the owner leaves when they are ready.
-    expect(find.textContaining('Weather is fetched for a point'), findsOne);
+    expect(pushedConfig, isNull);
 
-    await tester.tap(primary('Continue'));
+    await tester.tap(primary('Use location'));
     await tester.pump();
     await tester.pump();
     await tester.tap(primary('Finish setup'));
     await tester.pumpAndSettle();
-    expect(pushedConfig!['latitude'], '48.85840');
-    expect(pushedConfig!['longitude'], '2.29450');
+    expect(pushedConfig!['latitude'], '48.86000');
+    expect(pushedConfig!['longitude'], '2.29000');
     expect(pushedConfig!['place'], 'Home');
-    expect(pushedConfig!['timezone'], 'CET-1CEST,M3.5.0,M10.5.0/3');
+    expect(pushedConfig!.containsKey('timezone'), isFalse);
   });
 
   testWidgets('a refused position is reported and blocks the step',
@@ -275,7 +322,7 @@ void main() {
         deviceLocation: () async => throw const DeviceLocationException(
             'Location services are turned off on this device.'),
         timezoneLookup: (lat, lon) async => fail('no fix, no lookup'),
-        configPush: (json) async => 'unused',
+        configPush: (json) async => fail('skip with no changes must not push'),
       ),
     );
     await passName(tester);
@@ -288,10 +335,14 @@ void main() {
 
     expect(find.text('Location services are turned off on this device.'),
         findsOne);
-    expect(tester.widget<FilledButton>(primary('Continue')).onPressed, isNull);
+    expect(tester.widget<FilledButton>(primary('Use location')).onPressed, isNull);
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    await tester.tap(primary('Finish setup'));
+    await tester.pumpAndSettle();
   });
 
-  testWidgets('an unmappable zone is reported on the display step',
+  testWidgets('a failed optional lookup still allows using the point',
       (tester) async {
     Map<String, dynamic>? pushedConfig;
     await open(
@@ -314,21 +365,17 @@ void main() {
     await tester.tap(find.text('Use my location'));
     await tester.pump();
     await tester.pump();
+    await tapVisible(tester, find.text('Look up timezone'));
+    await confirm(tester, 'Send coordinates');
 
     expect(
-      find.textContaining("Could not determine this spot's timezone"),
+      find.textContaining('No timezone found.'),
       findsOne,
     );
-    await tester.tap(primary('Continue'));
+    await tester.tap(primary('Use location'));
     await tester.pump();
     await tester.pump();
 
-    // The display step says the same thing where the choice is actually made,
-    // instead of leaving the owner with a silent UTC clock.
-    expect(
-      find.textContaining('Could not set the timezone from this location'),
-      findsOne,
-    );
     await tester.tap(primary('Finish setup'));
     await tester.pumpAndSettle();
     expect(pushedConfig!.containsKey('timezone'), isFalse);
@@ -343,7 +390,7 @@ void main() {
       MirrorOnboardingPage(
         includeWifi: false,
         geocode: (q) async => fail('a coordinate pair must not search'),
-        timezoneLookup: (lat, lon) async => null,
+        timezoneLookup: (lat, lon) async => fail('manual coordinates stay local'),
         configPush: (json) async {
           pushedConfig = json;
           return 'config ok';
@@ -361,7 +408,11 @@ void main() {
     // there is no place name to be had from two numbers.
     expect(find.text('48.85840, 2.29450'), findsOne);
     expect(placeLabel(tester), 'Pinned location');
-    await tester.tap(primary('Continue'));
+    await tapVisible(tester, find.text('Look up timezone'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(primary('Use location'));
     await tester.pump();
     await tester.pump();
     await tester.tap(primary('Finish setup'));
@@ -370,7 +421,7 @@ void main() {
     expect(pushedConfig!['longitude'], '2.29450');
   });
 
-  testWidgets('no hits leaves Continue disabled and says so', (tester) async {
+  testWidgets('no hits leaves Use location disabled', (tester) async {
     await open(
       tester,
       MirrorOnboardingPage(
@@ -385,20 +436,19 @@ void main() {
     await tester.enterText(queryField(), 'Atlantis');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Find'));
-    await tester.pump();
-    await tester.pump();
+    await confirm(tester, 'Search Open-Meteo');
     expect(find.textContaining('Nothing found for "Atlantis".'), findsOne);
-    expect(tester.widget<FilledButton>(primary('Continue')).onPressed, isNull);
+    expect(tester.widget<FilledButton>(primary('Use location')).onPressed, isNull);
   });
 
-  testWidgets('skipping location pushes only the display choices',
+  testWidgets('Skip discards a chosen place and all its display suggestions',
       (tester) async {
     Map<String, dynamic>? pushedConfig;
     await open(
       tester,
       MirrorOnboardingPage(
         includeWifi: false,
-        geocode: (q) async => const <GeocodeResult>[],
+        geocode: (q) async => [_parse(_zipJson).last],
         timezoneLookup: (lat, lon) async => fail('no location chosen'),
         configPush: (json) async {
           pushedConfig = json;
@@ -407,18 +457,136 @@ void main() {
       ),
     );
     await passName(tester);
+    await tester.enterText(queryField(), 'Saint-Maur');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Find'));
+    await confirm(tester, 'Search Open-Meteo');
+    // Visit the prefilled display step before changing our mind: even a
+    // previously accepted suggestion must not survive Back, then Skip.
+    await tester.tap(primary('Use location'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Celsius'));
+    await tester.tap(find.text('24-hour clock'));
     await tester.pump();
     await tester.tap(primary('Finish setup'));
     await tester.pumpAndSettle();
     expect(pushedConfig, {
-      'clock12h': true,
-      'temp_unit': 'C',
+      'clock12h': false,
     });
   });
+
+  testWidgets('late search and GPS answers cannot replace an offline point',
+      (tester) async {
+    final search = Completer<List<GeocodeResult>>();
+    final fix = Completer<LatLng>();
+    final sentQueries = <String>[];
+    Map<String, dynamic>? payload;
+    await open(tester, MirrorOnboardingPage(
+      includeWifi: false,
+      geocode: (q) {
+        sentQueries.add(q);
+        return search.future;
+      },
+      deviceLocation: () => fix.future,
+      timezoneLookup: (_, __) async => fail('no timezone was requested'),
+      configPush: (json) async {
+        payload = json;
+        return 'config ok';
+      },
+    ));
+    await passName(tester);
+    await tester.enterText(queryField(), 'Paris');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await confirm(tester, 'Search Open-Meteo');
+    expect(sentQueries, ['Paris']);
+    await tester.tap(find.text('GPS'));
+    await tester.pump();
+    await tester.tap(find.text('Use my location'));
+    await tester.pump();
+    await tester.tap(find.text('City / ZIP'));
+    await tester.pump();
+    await tester.enterText(queryField(), '12.3, -45.6');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Find'));
+    await tester.pump();
+    search.complete([_parse(_zipJson).last]);
+    fix.complete(const LatLng(1, 2));
+    await tester.pump();
+    await tester.tap(primary('Use location'));
+    await tester.pump();
+    await tester.tap(primary('Finish setup'));
+    await tester.pumpAndSettle();
+    expect(payload, {
+      'latitude': '12.30000', 'longitude': '-45.60000', 'place': 'Pinned location',
+    });
+  });
+
+  testWidgets('Skip during an approved timezone lookup never sends its result',
+      (tester) async {
+    final response = Completer<String?>();
+    final requests = <LatLng>[];
+    final payloads = <Map<String, dynamic>>[];
+    await open(tester, MirrorOnboardingPage(
+      includeWifi: false,
+      currentName: 'Office',
+      timezoneLookup: (lat, lon) {
+        requests.add(LatLng(lat, lon));
+        return response.future;
+      },
+      configPush: (json) async {
+        payloads.add(json);
+        return 'config ok';
+      },
+    ));
+    await tester.enterText(nameField(), 'Hall');
+    await passName(tester);
+    await tester.enterText(queryField(), '12, -45');
+    await tester.pump();
+    await tester.tap(find.text('Find'));
+    await tester.pump();
+    await tapVisible(tester, find.text('Look up timezone'));
+    await confirm(tester, 'Send coordinates');
+    await tester.tap(find.text('Skip'));
+    response.complete('America/Los_Angeles');
+    await tester.pumpAndSettle();
+    await tester.tap(primary('Finish setup'));
+    await tester.pumpAndSettle();
+    expect(requests, [const LatLng(12, -45)]);
+    expect(payloads, [{'name': 'Hall'}]);
+  });
+
+  testWidgets('cancelling setup while GPS is pending does not share the fix',
+      (tester) async {
+    final fix = Completer<LatLng>();
+    final requests = <LatLng>[];
+    final payloads = <Map<String, dynamic>>[];
+    await open(tester, MirrorOnboardingPage(
+      includeWifi: false,
+      deviceLocation: () => fix.future,
+      timezoneLookup: (lat, lon) async {
+        requests.add(LatLng(lat, lon));
+        return 'America/Los_Angeles';
+      },
+      configPush: (json) async {
+        payloads.add(json);
+        return 'config ok';
+      },
+    ));
+    await passName(tester);
+    await tapVisible(tester, find.text('GPS'));
+    await tapVisible(tester, find.text('Use my location'));
+    await tester.tap(find.byTooltip('Cancel setup'));
+    fix.complete(const LatLng(12, -45));
+    await tester.pumpAndSettle();
+    expect(find.text('Set up your mirror'), findsNothing);
+    expect(requests, isEmpty);
+    expect(payloads, isEmpty);
+  });
+
   testWidgets('the prefilled name, kept as-is, pushes no rename',
       (tester) async {
     Map<String, dynamic>? pushedConfig;
@@ -449,7 +617,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Find'));
     await tester.pump();
     await tester.pump();
-    await tester.tap(primary('Continue'));
+    await tester.tap(primary('Use location'));
     await tester.pump();
     await tester.pump();
     await tester.tap(primary('Finish setup'));
@@ -485,7 +653,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Find'));
     await tester.pump();
     await tester.pump();
-    await tester.tap(primary('Continue'));
+    await tester.tap(primary('Use location'));
     await tester.pump();
     await tester.pump();
     await tester.tap(primary('Finish setup'));
@@ -569,7 +737,7 @@ void main() {
     await tester.pump();
     expect(pushed.map((w) => w.ssid).toList(), <String>['CafeNet', 'Home WiFi']);
     // The second join was confirmed, so the walkthrough moved on by itself.
-    expect(find.textContaining('Weather is fetched for a point'), findsOne);
+    expect(queryField(), findsOne);
   });
 
   testWidgets('an unanswered push asks the device, then gives up honestly',
@@ -674,7 +842,7 @@ void main() {
 
     // The device says it is on the network that was asked for: that is the
     // confirmation the async outcome never delivered.
-    expect(find.textContaining('Weather is fetched for a point'), findsOne);
+    expect(queryField(), findsOne);
   });
 }
 
@@ -689,4 +857,34 @@ List<GeocodeResult> _parse(String json) {
       .map(GeocodeResult.fromJson)
       .whereType<GeocodeResult>()
       .toList();
+}
+
+class _PhonePosition extends GeolocatorPlatform {
+  LocationAccuracy? accuracy;
+
+  @override
+  Future<bool> isLocationServiceEnabled() async => true;
+
+  @override
+  Future<LocationPermission> checkPermission() async =>
+      LocationPermission.whileInUse;
+
+  @override
+  Future<Position> getCurrentPosition({
+    LocationSettings? locationSettings,
+  }) async {
+    accuracy = locationSettings?.accuracy;
+    return Position(
+      latitude: 48.8584123,
+      longitude: 2.2945123,
+      timestamp: DateTime.utc(2025),
+      accuracy: 3,
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+  }
 }

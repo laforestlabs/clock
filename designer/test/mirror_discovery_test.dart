@@ -170,7 +170,7 @@ void main() {
   });
 
   group('a discovered mirror is an address, not a name', () {
-    SrvResourceRecord service(String target, {int port = 80}) =>
+    SrvResourceRecord service(String target, {int port = 443}) =>
         SrvResourceRecord(
           'Smart Mirror._smartmirror._tcp.local',
           0,
@@ -198,16 +198,12 @@ void main() {
 
       expect(device.ip, '192.168.0.173');
       expect(device.port, 8080);
-      expect(device.name, isEmpty);
+      expect(device.id, isEmpty);
       expect(device.bleAddress, isEmpty);
       expect(device.toString(), '192.168.0.173:8080');
     });
 
-    test('the friendly name and the Bluetooth address come from the TXT',
-        () {
-      // What the mirror says about itself, rather than what the address it
-      // advertises under happens to spell. The Bluetooth address is what lets
-      // the registry join this mirror to the record a scan made for it.
+    test('reads identity and Bluetooth address only as routing hints', () {
       final device = LanDevice.fromRecords(
         service('smart-mirror-3030f9183654.local'),
         deviceAddress('192.168.0.137'),
@@ -218,7 +214,7 @@ void main() {
         },
       );
 
-      expect(device.name, 'Twirling Elephant');
+      expect(device.id, '3030f9183654');
       expect(device.bleAddress, '30:30:F9:18:36:56');
     });
   });

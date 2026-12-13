@@ -67,7 +67,7 @@ This project uses 5.5.2, the version upstream tests.
 ```sh
 . $HOME/esp/esp-idf-v5.5/export.sh
 idf.py -C firmware set-target esp32s3
-idf.py -C firmware menuconfig      # Smart Mirror menu: setup portal, timezone, panel
+idf.py -C firmware menuconfig      # Smart Mirror menu: timezone, panel, station
 idf.py -C firmware flash monitor
 ```
 
@@ -79,33 +79,54 @@ regenerates. Nothing in it holds anything private: only choices like the
 timezone and the shift-register driver.
 
 Everything in the `Smart Mirror` menuconfig section has a working default.
-WiFi credentials are deliberately not there: the owner enters them through
-the setup portal and they are stored in NVS, so nothing about a home network
-ever ends up in the repository. See "WiFi setup" below.
+Wi-Fi credentials are deliberately not there. Only a physically enrolled owner
+phone can supply them, over authenticated Bluetooth.
 
 ## WiFi setup
 
-There are no WiFi credentials in the firmware. On first boot the mirror
-creates its own access point, `Smart Mirror Setup-XXXX` (the suffix is the
-last four hex digits of its MAC), and serves a setup page at
-`http://192.168.4.1`. Connect your phone to that network and the
-captive-portal redirect should open the page by itself. Enter your home WiFi
-details; the mirror saves them to NVS and joins.
+1. On a **running** mirror, hold **BOOT** for 3 seconds and release. Do not
+   hold it while powering on. The physical panel says **PAIR** for up to 90 s.
+2. On Android select **Add device → Scan** and choose the nearby mirror. Enter
+   its **BT PIN** in the system dialog (or Bluetooth pairing notification),
+   then the separate **CHECK** in the app. Each code is six digits; the panel
+   groups them three at a time. Enter them left to right, including leading zeros.
+   The panel does not send these screens to remote previews. An already verified
+   phone reconnects without another code. Two phones may enroll; both are owners.
+3. Set Wi-Fi over the paired link. A new mirror waits for this step without
+   creating a hotspot. A router outage triggers station retries, not an open AP.
+   Use the paired phone to change or forget a network.
 
-What happens when the saved network stops working:
+**Lost phone or transfer:** with the mirror running, hold BOOT for 10 seconds and
+release. This revokes **all** owner bonds and rotates the Wi-Fi API bearer; it
+does not erase the saved network, picture or layout. Forget the stale Bluetooth
+bond in Android before enrolling again. The app’s **Forget** removes only its
+own credentials and cached preview, not the system bond. Before selling the
+mirror, use the separate authenticated factory reset if you want to erase data.
 
-| Situation | What happens |
-|---|---|
-| Nothing saved yet | Setup access point from the first boot |
-| Wrong password or SSID | The portal opens as soon as the failure reason is known |
-| Network unreachable at boot | The mirror tries for `MIRROR_CONNECT_TIMEOUT_S` (default 30 s), then opens the portal |
-| Network comes back while the portal is open | Nothing happens until the owner submits credentials; the station stays idle so the portal's scans stay clean |
-| Network drops after a successful join | The mirror retries in the background with backoff; the portal does not reopen. Power-cycle the mirror to force re-provisioning |
+### Upgrading an existing mirror by USB
 
-The page also offers "Forget saved network", for handing the device over or
-moving house.
+Firmware through 0.4.24 has no trust anchor. Use a trusted USB cable and the
+image built from this checkout; **do not use old wireless OTA, `erase-flash`,
+or a full flash that replaces `otadata`**. With the standard two-slot partition
+table, identify the current app offset from the USB boot line `Loaded app from
+partition at offset …` (`0x20000` = slot 0; `0x420000` = slot 1). If the
+partition table differs, stop. Build and write the **other** application slot:
 
-Points worth knowing before shipping this:
+```sh
+. "$HOME/esp/esp-idf-v5.5/export.sh"
+idf.py -C firmware build
+ota="$IDF_PATH/components/app_update/otatool.py"
+python "$ota" --port "$PORT" write_ota_partition --slot "$OTHER_SLOT" --input firmware/build/smart_mirror.bin
+python "$ota" --port "$PORT" switch_ota_partition --slot "$OTHER_SLOT"
+```
+
+Confirm the new version on USB, then pair beside the panel. These commands
+change an application slot and boot selection, not NVS or the picture/layout
+partition. If the new firmware fails, recover by USB; don't use private
+features on a downgraded image. Future bundled updates travel over an enrolled
+owner’s encrypted Bluetooth connection.
+
+Network compatibility:
 
 - The station connects with **WPA2-PSK only**. WPA3 SAE is disabled in
   `sdkconfig.defaults`: the driver's SAE negotiation is flaky against
@@ -117,16 +138,12 @@ Points worth knowing before shipping this:
   enterprise APs that mandate PMF as `WIFI_AUTH_OPEN` while still naming CCMP
   ciphers ([IDFGH-9885](https://github.com/espressif/esp-idf/issues/11202)),
   which is what made a password-protected network show no password box. A
-  verdict is also a *hint*, never a lock: the portal and the app always accept a
+  verdict is also a *hint*, never a lock: the app can accept a
   password, because the only thing that really knows a network's password policy
   is the connect attempt.
-- The setup access point is **open by default** (`MIRROR_AP_PASSWORD` empty)
-  and the portal is plain HTTP. For a deployed product, set a WPA2 password
-  in menuconfig and print it on the device: on an open setup network, anyone
-  within radio range could open the page and claim the mirror.
-- Credentials sit in NVS in plaintext. That is a property of the platform:
-  the ESP32 has no secure key storage without extra hardware, and this is the
-  same trade every consumer IoT device at this price point makes.
+- This board does not enable flash or NVS encryption or secure boot. The
+  owner transports protect against other radio/LAN clients, not someone who
+  extracts or reflashes the physical device. There is no shared factory key.
 
 ## Bring-up, in order
 
@@ -158,7 +175,7 @@ Once WiFi joins and SNTP replies, the clock changes from `--:--` to the real
 time. The log says so:
 
 ```
-I (5123) time: clock synced: 2026-07-29 14:03:11 BST
+I (5123) time: clock synchronized via SNTP
 I (5124) mirror: clock is valid, the panel now shows the real time
 ```
 
@@ -166,10 +183,9 @@ Before that the panel deliberately shows placeholders rather than 1970 or a
 confident zero. That is the same "cold" state the designer previews, so it is
 worth checking it looks acceptable.
 
-SNTP is not the only way in. A network that blocks UDP 123 but allows HTTP still
-gets a clock: the first weather fetch reads the `Date` header off the response
-and sets it, and the same log line appears. See "Data providers" for why that
-one request is cleartext.
+If the clock stays at `--:--` after WiFi joins, check that the mirror can reach
+an SNTP server on UDP port 123. Weather, air quality and commute lookups wait
+for a usable clock; they do not send a request to learn the time.
 
 ### 4. A firmware update, with the mirror warm
 
@@ -183,7 +199,8 @@ with the boot line. On this board it settles around 8 KB.
 
 An update writes `OTA_BEGIN` and then `OTA_OK` to the netlog, and a refused
 begin writes `OTA_FAIL` with its cause. Read it back with
-`tools/netlog.py http://smart-mirror-<id>.local/api/log`.
+`tools/netlog.py --device <Bluetooth-address>` from an enrolled workstation,
+or `tools/netlog.py netlog.bin` for an offline copy.
 
 ## Pins
 
@@ -208,8 +225,8 @@ The default 64x32 panel is 1/16 scan and does not use E, so `MIRROR_PIN_E` is
 pinout in the `esp-hub75` README uses 35, 36 and 37 and will give you a dead
 panel or a board that does not boot.
 
-Also avoid GPIO 0, 3, 45 and 46 (strapping), 26 to 32 (flash), and 43/44 (the
-console).
+Avoid using strapping pins for HUB75: GPIO0 is the runtime BOOT pairing
+button. Also avoid 3, 45, 46, flash pins 26–32 and UART pins 43/44.
 
 ## Design notes
 
@@ -346,14 +363,10 @@ same identity and display state without changing `ping` or `get config`; BLE
 `get memory` answers `memory <internal_free> <internal_largest> <dma_largest>
 <psram_free>` — the same four numbers the boot and 30-second console lines
 carry, so the pool can be read without a serial cable.
-mDNS advertises `_smartmirror._tcp` at `smart-mirror-<id>.local`, with instance
-`Smart Mirror <id>`; renaming does not change identity. The advertisement also
-carries a TXT record — `id` (the same identity as `/api/status`), `name` (the
-friendly name, republished on a rename) and `ble` (the address the board
-advertises under) — which is what lets the app name a discovered mirror and
-recognise that a mirror it found on the LAN is one it has already paired with
-over Bluetooth. The hostname and instance stay hardware-derived for the reason
-above.
+mDNS advertises `_smartmirror._tcp` on port 443 at `smart-mirror-<id>.local`,
+with instance `Smart Mirror <id>` and public `id`/`ble` hints. The friendly
+name is read only after authentication. Neither an advertisement nor an IP
+establishes identity: the phone pins the certificate learned over paired BLE.
 
 Clock and picture are persistent base displays. A BLE game temporarily overrides
 them, including while paused, and Stop/disconnect restores the saved base.
@@ -368,8 +381,8 @@ Layout uploads never implicitly switch the base display.
 Mode/image success is acknowledged only after persistence, with JSON `ok`, `mode`,
 `base_mode`, and `picture_ready`. Rejections use `{"ok":false,"error":"..."}`.
 BLE mode changes use `begin display <len>` / commit with the same mode JSON.
-Pictures and snapshots do not travel over BLE. These APIs inherit the trusted-LAN,
-unauthenticated transport: do not expose them to the Internet.
+Pictures and snapshots do not travel over BLE. Every LAN route, including
+status and log reads, requires verified HTTPS and the paired owner bearer.
 
 Pictures are static raw RGB, not firmware-decoded JPEG/PNG. The maximum is 196608
 bytes (256×256 RGB). Larger panels keep clock/games but do not advertise display
@@ -387,9 +400,9 @@ on reboot; it is not a device identity.
 
 ## OTA updates
 
-The phone ships the firmware it needs: the app bundles the image, so the
-normal update is "rebuild the app, then push the bundled firmware". No USB
-cable and no manual file transfer. The bundled copy is
+After the [one-time USB migration](#upgrading-an-existing-mirror-by-usb), the
+phone ships the firmware it needs: rebuild the app and push the bundled image
+over the verified owner bond. The bundled copy is
 `designer/assets/firmware/smart_mirror.bin`, refreshed from the sources by
 every Android build: a gradle task (`designer/tool/firmware_bundle.gradle`)
 runs `tools/bundle_firmware.sh`, which incrementally rebuilds the firmware
@@ -433,18 +446,13 @@ Weather comes from **Open-Meteo**, fetched directly by the device over HTTPS.
 No API key and no signup, which matters more than convenience: the mirror has no
 weather credential to expire, leak, or re-provision.
 
-The first fetch after a boot whose clock has not synced yet is the one
-exception, and it is forced rather than chosen: there is no RTC, so the clock
-starts at 1970, and certificate validation needs a plausible date, which means
-an HTTPS request issued that early cannot complete. Waiting for SNTP instead
-would mean waiting on UDP 123, the port guest networks most often block. So
-while the clock is unknown the fetch goes out in plaintext, and `http_get` takes
-the time from the response's `Date` header — the one clock source that cannot
-itself require TLS. Every fetch after that is HTTPS with the certificate bundle
-attached. The costs are honest ones: one cleartext request (coordinates
-included) per boot until a clock exists, and a network that blocks UDP 123 and
-plain HTTP both leaves the clock unset, and the clock widgets showing `--:--`,
-until one of them answers.
+After each boot the mirror waits for SNTP before contacting any data service.
+A date retained across a reboot is not enough. The mirror checks the server's
+certificate chain, hostname and validity dates. It does not follow redirects,
+switch to HTTP or use a response's `Date` header to set its clock. On a network
+that blocks SNTP, the data widgets stay unavailable rather than sending a
+location without verified TLS. Lookups resume on the next scheduler pass once
+both the network and the clock are ready.
 
 Set your coordinates in `Smart Mirror > Weather`. The default is central
 London, so it will show you plausible-looking weather for the wrong place if
@@ -473,9 +481,9 @@ so the previous route's travel time is never shown as the new one's.
 
 ### Staleness is deliberate
 
-Each provider declares a refresh interval and a grace period. After three
-missed intervals its data is marked invalid and the widget falls back to a
-placeholder.
+Each provider declares a refresh interval and a grace period. A missing clock
+or network does not count as an update: the last reading ages on monotonic
+uptime. After three missed intervals its widget falls back to a placeholder.
 
 That is on purpose. A mirror showing last Tuesday's temperature as though it
 were current is worse than one showing `--`, because you cannot tell by looking
@@ -483,11 +491,9 @@ that it is wrong, and you dress for the wrong weather. Stale data has to
 announce itself.
 
 Failures that reach the service (rate limits, bad payloads, 5xx) back off
-exponentially, capped at an hour. Failures where the connection never
-established (WiFi down, DNS failure, connect/TLS timeout) retry at the normal
-interval instead: they never reached the service, so there is nothing to be
-polite to, and the healthy cadence catches recovery fastest. When the WiFi
-association drops and returns, the backoff is cleared immediately.
+exponentially, capped at an hour or the configured interval if longer.
+Provider diagnostics report status, error categories and operational details
+such as byte counts, not request URLs, locations, credentials or response contents.
 
 **Failures the mirror causes itself retry in seconds first.** A TLS handshake
 that could not allocate internal RAM, a socket that died mid-request, an

@@ -97,15 +97,11 @@ add_library(mirror_core_ffi SHARED
     "${MIRROR_GAMEKIT}/src/net_loopback.c"
     "${MIRROR_GAMEKIT}/examples/rally/game_rally.c"
     "${MIRROR_GAMEKIT}/examples/snake/game_snake.c"
-    "${MIRROR_GAMEKIT}/examples/tetris/game_tetris.c"
-    "${MIRROR_GAMEKIT}/examples/breakout/game_breakout.c"
-    "${MIRROR_GAMEKIT}/examples/invaders/game_invaders.c"
     "${MIRROR_GAMEKIT}/examples/probe/game_probe.c"
     "${MIRROR_GAMEKIT}/examples/racer/game_racer.c"
     "${MIRROR_GAMEKIT}/examples/cave/game_cave.c"
     "${MIRROR_GAMEKIT}/examples/maze/game_maze.c"
     "${MIRROR_GAMEKIT}/examples/gallery/game_gallery.c"
-    "${MIRROR_GAMEKIT}/examples/jumpman/game_jumpman.c"
     "${MIRROR_GAMEKIT}/ffi/game_ffi.c"
 )
 
@@ -127,13 +123,6 @@ set_target_properties(mirror_core_ffi PROPERTIES
 )
 
 target_compile_definitions(mirror_core_ffi PUBLIC DART_SHARED_LIB)
-
-# ML_GAME_AUTHORING compiles gamekit's run-time level path in: the level a
-# device plays is compiled in, and the level editor hands a session a level of
-# its own through ml_game_set_level before opening it. The firmware's build
-# never defines this, so a device image carries the authored tables and no way
-# to replace them.
-target_compile_definitions(mirror_core_ffi PRIVATE ML_GAME_AUTHORING)
 
 if(NOT MSVC)
     target_compile_options(mirror_core_ffi PRIVATE -Wall -Wextra -O2)

@@ -1,5 +1,6 @@
 #include "provider.h"
 
+#include <stdatomic.h>
 #include <string.h>
 
 #include "esp_heap_caps.h"
@@ -9,6 +10,7 @@
 #include "esp_tls_errors.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "net/sntp_time.h"
 #include "net/wifi.h"
 
 static const char *TAG = "provider";
@@ -26,7 +28,7 @@ typedef struct {
 
 static provider_state s_state[MAX_PROVIDERS];
 static int            s_count;
-static volatile bool  s_force_refresh;
+static _Atomic bool   s_force_refresh;
 
 /*
  * True when the failure says nothing about the service's health: the request
@@ -103,39 +105,37 @@ static void provider_task(void *arg)
 {
     (void)arg;
 
-    bool was_online = false;
+    bool was_ready = false;
+    bool was_waiting_for_clock = false;
 
     for (;;) {
         const int64_t now = esp_timer_get_time();
         const bool online = wifi_is_connected();
-
-        /*
-         * Catch up immediately when the link returns rather than sitting out
-         * a backoff that was earned while the network was down. After a router
-         * reboot the failures are the outage's fault, not the API's, so the
-         * penalty should not outlive it.
-         */
-        if (online && !was_online) {
-            ESP_LOGI(TAG, "link is back, refreshing everything now");
-            providers_refresh_now();
+        const bool ready = online && sntp_time_is_synced();
+        const bool waiting_for_clock = online && !ready;
+        if (waiting_for_clock && !was_waiting_for_clock) {
+            ESP_LOGI(TAG, "waiting for SNTP before fetching provider data (UDP 123)");
         }
-        was_online = online;
+        was_waiting_for_clock = waiting_for_clock;
 
-        if (s_force_refresh && online) {
+        /* Neither a missing clock nor a missing link is a failed poll. The
+         * moment both are available, discard any old backoff. Leave a manual
+         * refresh pending while the transport is unavailable. */
+        if (ready && (atomic_exchange(&s_force_refresh, false) || !was_ready)) {
             for (int i = 0; i < s_count; i++) {
                 s_state[i].next_due_us = now;
                 s_state[i].failures = 0;   /* clear the backoff, not the staleness */
             }
-            s_force_refresh = false;
+            if (!was_ready) ESP_LOGI(TAG, "network and clock ready, refreshing providers");
         }
+        was_ready = ready;
 
         for (int i = 0; i < s_count; i++) {
             provider_state *st = &s_state[i];
             const ml_provider *def = st->def;
 
-            /* Staleness is checked even while offline. An outage is exactly
-             * when the display would otherwise quietly keep showing old data
-             * as though it were current. */
+            /* Age readings on monotonic time even when there is no network
+             * or wall clock. A deferred poll must never renew their grace. */
             if (!st->stale && st->last_ok_us != 0 &&
                 (now - st->last_ok_us) > (int64_t)def->grace_s * 1000000) {
                 ESP_LOGW(TAG, "%s: no success for %us, marking stale",
@@ -144,13 +144,19 @@ static void provider_task(void *arg)
                 st->stale = true;
             }
 
-            if (!online) continue;
+            if (!ready) continue;
             if (now < st->next_due_us) continue;
 
             const int64_t started = esp_timer_get_time();
             const esp_err_t err = def->refresh();
             const int64_t took_ms = (esp_timer_get_time() - started) / 1000;
 
+            if (err == ESP_ERR_NOT_FINISHED) {
+                /* The clock changed during this pass. Do not charge a service
+                 * failure or wait a whole interval if it is back next tick. */
+                was_ready = false;
+                break;
+            }
             if (err == ESP_OK) {
                 if (st->failures > 0) {
                     ESP_LOGI(TAG, "%s: recovered after %d failure(s)",
@@ -200,9 +206,6 @@ esp_err_t providers_start(const ml_provider *table, int count)
 
     for (int i = 0; i < count; i++) {
         s_state[i].def = &table[i];
-        /* Stagger the first fetch so several providers do not all open TLS
-         * connections at once on a device with limited heap. */
-        s_state[i].next_due_us = (int64_t)i * 2 * 1000000;
         ESP_LOGI(TAG, "registered %s, every %us, stale after %us",
                  table[i].name, table[i].interval_s, table[i].grace_s);
     }

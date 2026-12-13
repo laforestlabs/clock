@@ -343,12 +343,19 @@ clock box put `display16` at 2x on height and then drew 104px of `09:41` into
 height, because they clip each row with an ellipsis by design and fitting the
 whole widget to its longest entry would shrink every row to suit one long title.
 
-Countdowns reserve the widest digit in the selected cut for each decimal slot.
-Fit and Auto use the same slot widths every tick; the cut, scale, baseline and
-separators stay put as the digits change. An existing countdown may select a
-smaller cut to make room. It reflows only when the number of day digits changes,
-days appear or disappear, or `--:--:--` replaces a valid time (or vice versa).
-Clocks and ordinary text keep their proportional spacing.
+Clocks, countdowns, and the numeric rows of `weather` and `wind` reserve the
+widest digit in the selected font for each decimal place. Fit, Auto, alignment
+and drawing use those same slots. A tick from `04:17:23` to `04:17:24` therefore
+changes only the last digit, not the font, baseline or colons. Temperature and
+wind units likewise stay put. Fractional fits include the last partially lit
+pixel when aligning. Letters and punctuation keep their own widths; ordinary
+text and date widgets remain proportional.
+
+Existing layouts need no edits. A fitted readout can select a smaller cut to
+make room; a clock naming a font without `:` falls back when the format needs
+one. The line can still reflow when its shape changes: an unpadded hour gains
+a digit, countdown days appear or disappear, a reading gains a minus sign,
+or a unit, label or missing-data placeholder changes.
 
 ### Letting the engine choose the font
 

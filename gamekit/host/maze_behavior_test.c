@@ -660,6 +660,12 @@ static void test_draw(void)
         if (p.r || p.g || p.b) score_ink++;
     }
     check(score_ink > 0, "the final score is drawn at the top");
+    ml_rgb score_pixels[64 * MAZE_CELL_Y0] = {0};
+    ml_canvas expected_score;
+    ml_canvas_init(&expected_score, 64, MAZE_CELL_Y0, score_pixels);
+    ml_text_draw(&expected_score, &ml_font_game8, 1, 0, "1234", ml_white, ML_SCALE_1X);
+    check(memcmp(f.cv.px, score_pixels, sizeof(score_pixels)) == 0,
+          "the HUD shows the complete score in the compact game face");
     int over_ink = 0;
     for (int y = 17; y < f.cv.h; y++)
         for (int x = 0; x < f.cv.w; x++) {

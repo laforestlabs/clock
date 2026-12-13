@@ -1,5 +1,5 @@
 // parseGameList / parseGameOk / parseGameJoined / parseGameSession /
-// parseGamePlayers / parseGameProgress / parseGameOver / encodeGameStart /
+// parseGamePlayers / parseGameOver / encodeGameStart /
 // encodeGameInput and the game reply predicates + waitForGameReply: the BLE
 // game protocol from firmware/main/net/ble.c. Kept pure so the app's gamepad
 // is testable without a device.
@@ -12,17 +12,24 @@ import 'package:mirror_designer/src/services/mirror_ble_game.dart';
 
 void main() {
   group('parseGameList', () {
-    test('parses the full list', () {
-      expect(
-          parseGameList('games rally,snake,tetris,breakout,invaders,probe'),
-          <String>[
-            'rally',
-            'snake',
-            'tetris',
-            'breakout',
-            'invaders',
-            'probe'
-          ]);
+    test('parses all seven installed games in order', () {
+      final ids =
+          parseGameList('games rally,snake,probe,racer,cave,maze,gallery');
+      expect(ids,
+          ['rally', 'snake', 'probe', 'racer', 'cave', 'maze', 'gallery']);
+      expect(playableGameIds(ids!), ids);
+    });
+
+    test('only offers supported entries from a mixed legacy catalogue', () {
+      final ids = parseGameList(
+          'games tetris,maze,breakout,rally,invaders,future-game,gallery,jumpman');
+      expect(playableGameIds(ids!), ['maze', 'rally', 'gallery']);
+    });
+
+    test('distinguishes an incompatible catalogue from an empty one', () {
+      final ids = parseGameList('games jumpman,future-game');
+      expect(ids, isNotEmpty);
+      expect(playableGameIds(ids!), isEmpty);
     });
 
     test('parses an empty list', () {
@@ -44,7 +51,7 @@ void main() {
     test('isGameListReply accepts a catalogue, a rejection and old firmware',
         () {
       expect(isGameListReply('games'), isTrue);
-      expect(isGameListReply('games snake,tetris'), isTrue);
+      expect(isGameListReply('games snake,probe'), isTrue);
       expect(isGameListReply('game error busy'), isTrue);
       expect(isGameListReply(unknownCommandReply), isTrue);
       expect(isGameListReply('game ok snake Up Down'), isFalse);
@@ -57,7 +64,7 @@ void main() {
       expect(isGameStartReply('game ok snake Up Down Left Right'), isTrue);
       // Another game's id is accepted here so the caller fails at once
       // instead of timing out while the mirror runs something else.
-      expect(isGameStartReply('game ok tetris Left Right'), isTrue);
+      expect(isGameStartReply('game ok future-game Left Right'), isTrue);
       expect(isGameStartReply('game error busy'), isTrue);
       expect(isGameStartReply(unknownCommandReply), isTrue);
       expect(isGameStartReply('game stopped'), isFalse);
@@ -95,22 +102,23 @@ void main() {
       expect(isGameJoinReply('game stopped'), isFalse);
     });
 
-    test('isGameProgressReply accepts the line, a rejection and old firmware',
-        () {
-      expect(isGameProgressReply('game progress jumpman 2 3'), isTrue);
-      expect(isGameProgressReply('game progress jumpman 0 1'), isTrue);
-      expect(isGameProgressReply('game error no campaign'), isTrue);
-      expect(isGameProgressReply(unknownCommandReply), isTrue);
-      // A progression push must never answer a different command, and no
-      // other broadcast may answer a progression query.
-      expect(isGameProgressReply('game session rally 1 2 playing 1'), isFalse);
-      expect(isGameProgressReply('game ok jumpman Left:b'), isFalse);
-      expect(isGameProgressReply('game players 1 2'), isFalse);
-      expect(isGameProgressReply('game progress'), isFalse);
-      expect(isGameProgressReply('game progress unsaved'), isFalse);
-      // A prefix match is only a candidate, as for the session predicate: the
-      // parser is what rejects a malformed tail.
-      expect(isGameProgressReply('game progress jumpman'), isTrue);
+    test('legacy game notifications cannot answer unrelated requests', () {
+      for (final accepts in [
+        isGameStartReply,
+        isGameJoinReply,
+        isGameSessionReply,
+        isGameListReply,
+        isGameStopReply,
+        isNonGameStatus,
+      ]) {
+        expect(accepts('game progress jumpman 2 3'), isFalse);
+        expect(accepts('game over future-game'), isFalse);
+      }
+      expect(isNonGameStatus('game'), isFalse);
+      expect(isNonGameStatus('games'), isFalse);
+      expect(isNonGameStatus('games rally,snake'), isFalse);
+      expect(isNonGameStatus('brightness 64 auto'), isTrue);
+      expect(isNonGameStatus(unknownCommandReply), isTrue);
     });
 
     test('gameErrorReason strips the prefix, or keeps a bare line', () {
@@ -249,10 +257,8 @@ void main() {
       expect(labels(g), <String>['Up', 'Down', 'Left', 'Right']);
     });
 
-    test('parses a game with a fire button', () {
-      final g = parseGameOk('game ok invaders Left Right Shoot');
-      expect(g, isNotNull);
-      expect(labels(g!), <String>['Left', 'Right', 'Shoot']);
+    test('does not expose controls for an unsupported game', () {
+      expect(parseGameOk('game ok future-game Left Right'), isNull);
     });
 
     test('parses explicit button and axis type suffixes', () {
@@ -304,6 +310,14 @@ void main() {
       final s = parseGameSession('game session rally 2 2 paused 0');
       expect(s, isNotNull);
       expect(s!.state, 'paused');
+      expect(s.me, 0);
+    });
+
+    test('keeps an unsupported round visible to stop, not as an idle mirror',
+        () {
+      final s = parseGameSession('game session future-game 1 2 waiting 0');
+      expect(s!.id, 'future-game');
+      expect(s.state, 'waiting');
       expect(s.me, 0);
     });
 
@@ -363,6 +377,11 @@ void main() {
       expect(j.game.controls, isEmpty);
     });
 
+    test('does not adopt a seat and controls for an unsupported game', () {
+      expect(parseGameJoined('game joined 2 jumpman Left:b TiltX:a'), isNull);
+      expect(parseGameJoined('game joined 2 future-game Left:b'), isNull);
+    });
+
     test('rejects malformed, seatless and unrelated lines', () {
       expect(parseGameJoined('game joined'), isNull);
       expect(parseGameJoined('game joined rally Up'), isNull);
@@ -378,57 +397,13 @@ void main() {
     });
   });
 
-  group('parseGameProgress', () {
-    test('parses a running campaign course', () {
-      final p = parseGameProgress('game progress jumpman 2 3');
-      expect(p, isNotNull);
-      expect(p!.course, 2);
-      expect(p.unlockedCourse, 3);
-    });
-
-    test('parses an idle mirror with the unlock it holds', () {
-      final p = parseGameProgress('game progress jumpman 0 1');
-      expect(p, isNotNull);
-      expect(p!.course, 0);
-      expect(p.unlockedCourse, 1);
-    });
-
-    test('parses a first-course session', () {
-      final p = parseGameProgress('game progress jumpman 1 1');
-      expect(p, isNotNull);
-      expect(p!.course, 1);
-      expect(p.unlockedCourse, 1);
-    });
-
-    test('rejects a course beyond the unlock', () {
-      expect(parseGameProgress('game progress jumpman 3 2'), isNull);
-    });
-
-    test('rejects truncated, malformed and unrelated lines', () {
-      expect(parseGameProgress('game progress jumpman'), isNull);
-      expect(parseGameProgress('game progress jumpman 1 1 1'), isNull);
-      expect(parseGameProgress('game progress 1 1'), isNull);
-      expect(parseGameProgress('game progress jumpman x 1'), isNull);
-      expect(parseGameProgress('game progress jumpman 1 x'), isNull);
-      expect(parseGameProgress('game progress jumpman -1 1'), isNull);
-      expect(parseGameProgress('game progress jumpman 1 0'), isNull);
-      expect(parseGameProgress('game progress jumpman 1 4'), isNull);
-      expect(parseGameProgress('game progress other 1 3'), isNull);
-      expect(parseGameProgress('game progress unsaved'), isNull);
-      expect(parseGameProgress('game session none'), isNull);
-      expect(parseGameProgress('game players 1 2'), isNull);
-      expect(parseGameProgress('unknown command'), isNull);
-      expect(parseGameProgress(''), isNull);
-    });
-  });
-
   group('parseGameOver', () {
     test('parses a game over line', () {
-      expect(parseGameOver('game over tetris'), 'tetris');
+      expect(parseGameOver('game over snake'), 'snake');
     });
 
-    test('parses any game id', () {
-      expect(parseGameOver('game over invaders'), 'invaders');
+    test('ignores a terminal broadcast for an unsupported game', () {
+      expect(parseGameOver('game over future-game'), isNull);
     });
 
     test('rejects truncated, error and unrelated lines', () {
@@ -477,15 +452,17 @@ void main() {
       expect(encodeGameStart('rally', 2), 'game start rally 2');
     });
 
-    test('names the course after an explicit seat count for a campaign', () {
-      expect(
-          encodeGameStart('jumpman', 1, course: 3), 'game start jumpman 1 3');
-      expect(
-          encodeGameStart('jumpman', 2, course: 1), 'game start jumpman 2 1');
-    });
-
-    test('omitting the course leaves the line unchanged', () {
-      expect(encodeGameStart('jumpman', 1, course: null), 'game start jumpman');
+    test('refuses removed, unknown and compound IDs before writing', () {
+      for (final id in [
+        'tetris',
+        'breakout',
+        'invaders',
+        'jumpman',
+        'future-game',
+        'rally 2',
+      ]) {
+        expect(() => encodeGameStart(id, 1), throwsArgumentError);
+      }
     });
   });
 

@@ -4,6 +4,8 @@
 // the second host of the picker, so these tests are also what keeps the two
 // surfaces from drifting apart.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -30,6 +32,7 @@ void main() {
     Future<LatLng> Function()? deviceLocation,
     Future<String?> Function(double latitude, double longitude)?
         timezoneLookup,
+    Future<LatLng?> Function(BuildContext context, {LatLng? initial})? pickOnMap,
   }) async {
     MirrorConfig? saved;
     await tester.pumpWidget(MaterialApp(
@@ -47,8 +50,8 @@ void main() {
                         (lat, lon) async => fail('no lookup expected here'),
                     deviceLocation: deviceLocation ??
                         () async => fail('no position expected here'),
-                    pickOnMap: (context, {initial}) async =>
-                        fail('the map is not under test'),
+                    pickOnMap: pickOnMap ??
+                        (context, {initial}) async => fail('no map expected'),
                   ),
                 );
               },
@@ -74,6 +77,12 @@ void main() {
   String? chosenTimezone(WidgetTester tester) => tester
       .widget<DropdownButton<String?>>(find.byType(DropdownButton<String?>))
       .value;
+
+  Future<void> tapVisible(WidgetTester tester, Finder target) async {
+    await tester.ensureVisible(target);
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('prefills the stored point, then saves the GPS fix and its zone',
       (tester) async {
@@ -103,13 +112,14 @@ void main() {
     // The dialog hosts three pickers now (the mirror's own location and the
     // commute's two ends), so the source selector is addressed by position:
     // the mirror's is the first.
-    await tester.tap(find.text('GPS').first);
-    await tester.pump();
-    await tester.tap(find.text('Use my location').first);
-    await tester.pump();
-    await tester.pump();
+    await tapVisible(tester, find.text('GPS').first);
+    await tapVisible(tester, find.text('Use my location').first);
+    expect(asked, isEmpty);
+    await tapVisible(tester, find.text('Look up timezone'));
+    expect(asked, isEmpty);
+    await tapVisible(tester, find.text('Send coordinates'));
 
-    expect(asked, <String>['48.8584,2.2945']);
+    expect(asked, <String>['48.86,2.29']);
     expect(find.text('48.85840, 2.29450'), findsOne);
     expect(placeLabel(tester), 'Home');
     // The reverse lookup's answer is what the control now holds, and the
@@ -144,6 +154,75 @@ void main() {
     expect(cfg.routeTo, isNull);
     expect(cfg.routeLabel, isNull);
     expect(cfg.trafficKey, isNull);
+  });
+
+  testWidgets('keeping the saved point omits it and a pending timezone',
+      (tester) async {
+    final answer = Completer<String?>();
+    final lookups = <LatLng>[];
+    final saved = await openDialog(tester,
+      initial: const MirrorConfig(
+        latitude: '48.812345678', longitude: '2.312345678', place: 'Office',
+        timezone: 'UTC0', tempF: false, clock12h: false,
+        routeFrom: '11.111111,22.222222', routeTo: '33.333333,44.444444',
+        routeLabel: 'Work',
+      ),
+      deviceLocation: () async => const LatLng(35, -90),
+      timezoneLookup: (lat, lon) {
+        lookups.add(LatLng(lat, lon));
+        return answer.future;
+      },
+    );
+    await tapVisible(tester, find.text('GPS').first);
+    await tapVisible(tester, find.text('Use my location'));
+    await tapVisible(tester, find.text('Look up timezone'));
+    await tapVisible(tester, find.text('Send coordinates'));
+    await tapVisible(tester, find.text('Keep mirror location'));
+    answer.complete('America/Los_Angeles');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(lookups, [const LatLng(35, -90)]);
+    expect(saved()!.toJson(), isEmpty);
+  });
+
+  testWidgets('map reveals the starting area only on consent; cancelling '
+      'a pin leaves the stored point untouched', (tester) async {
+    final starts = <LatLng?>[];
+    final saved = await openDialog(tester,
+      initial: const MirrorConfig(latitude: '41.125', longitude: '-87.625'),
+      pickOnMap: (_, {initial}) async {
+        starts.add(initial);
+        return null;
+      },
+    );
+    await tapVisible(tester, find.text('Map').first);
+    await tapVisible(tester, find.text('Pin it on a map'));
+    expect(find.textContaining('41.12500, -87.62500'), findsOne);
+    expect(starts, isEmpty);
+    await tapVisible(tester, find.descendant(of: find.byType(AlertDialog).last,
+        matching: find.text('Cancel')));
+    expect(starts, isEmpty);
+    await tapVisible(tester, find.text('Pin it on a map'));
+    await tapVisible(tester, find.text('Load map'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(starts, [const LatLng(41.125, -87.625)]);
+    expect(saved()!.toJson(), isEmpty);
+  });
+
+  testWidgets('a commute endpoint is applied without a timezone lookup',
+      (tester) async {
+    final saved = await openDialog(tester, initial: null);
+    final origin = find.widgetWithText(TextField, 'ZIP or city name').at(1);
+    await tester.ensureVisible(origin);
+    await tester.enterText(origin, '45.25, -90.5');
+    await tester.pump();
+    await tapVisible(tester, find.text('Find').at(1));
+    expect(find.text('Look up timezone'), findsNothing);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(saved()!.toJson(), {'route_from': '45.25000,-90.50000'});
   });
 
   testWidgets('a stored point that is not a point prefills nothing',

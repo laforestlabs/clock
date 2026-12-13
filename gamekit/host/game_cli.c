@@ -13,47 +13,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "game_registry.h"
 #include "mirror/gamerun.h"
 #include "mirror/mock.h"
 #include "png_write.h"
-
-extern const ml_game_vt ml_game_rally;
-extern const ml_game_vt ml_game_snake;
-extern const ml_game_vt ml_game_tetris;
-extern const ml_game_vt ml_game_breakout;
-extern const ml_game_vt ml_game_invaders;
-extern const ml_game_vt ml_game_racer;
-extern const ml_game_vt ml_game_cave;
-extern const ml_game_vt ml_game_maze;
-extern const ml_game_vt ml_game_gallery;
-extern const ml_game_vt ml_game_jumpman;
-
-static const ml_game_vt *find_game(const char *name)
-{
-    if (!strcmp(name, "rally"))    return &ml_game_rally;
-    if (!strcmp(name, "snake"))    return &ml_game_snake;
-    if (!strcmp(name, "tetris"))   return &ml_game_tetris;
-    if (!strcmp(name, "breakout")) return &ml_game_breakout;
-    if (!strcmp(name, "invaders")) return &ml_game_invaders;
-    if (!strcmp(name, "racer"))    return &ml_game_racer;
-    if (!strcmp(name, "cave"))     return &ml_game_cave;
-    if (!strcmp(name, "maze"))     return &ml_game_maze;
-    if (!strcmp(name, "gallery"))  return &ml_game_gallery;
-    if (!strcmp(name, "jumpman"))  return &ml_game_jumpman;
-    return NULL;
-}
 
 static void usage(const char *argv0)
 {
     printf(
         "Run a smart-mirror game on the host, no hardware.\n"
         "\n"
-        "Usage: %s <game> [options]\n"
-        "\n"
-        "Games: rally, snake, tetris, breakout, invaders, racer, cave, maze, gallery,\n"
-        "       jumpman\n"
-        "\n"
-        "Options:\n"
+        "Usage: %s <game> [options]\n\nGames: ", argv0);
+    for (int i = 0; i < ml_fw_game_count(); i++)
+        printf("%s%s", i ? ", " : "", ml_fw_game_at(i)->id);
+    printf(
+        "\n\nOptions:\n"
         "  --panel WxH       Panel size (default 64x32)\n"
         "  --sizes A,B,..    Run one frame per size, e.g. 64x32,128x64,128x128\n"
         "  -s <n>            Pixel scale, default 6\n"
@@ -68,8 +42,7 @@ static void usage(const char *argv0)
         "  --mirror <n>       Simulate two-way mirror transmission, percent\n"
         "  --ascii           Also print the result to the terminal\n"
         "  --hash            Print an FNV-1a digest of the framebuffer\n"
-        "  -h, --help        This message\n",
-        argv0);
+        "  -h, --help        This message\n");
 }
 
 /* A short, deterministic script: enough motion to exercise paddles and the
@@ -95,58 +68,17 @@ static const step SNAKE_DEMO[] = {
 };
 #define SNAKE_DEMO_LEN ((int)(sizeof(SNAKE_DEMO) / sizeof(SNAKE_DEMO[0])))
 
-/* Tetris demo: nudge right, rotate, nudge left, hard-drop. Codes: 0 Up
- * (rotate), 1 Down (hard drop), 2 Left, 3 Right. */
-static const step TETRIS_DEMO[] = {
-    { 4,  1, 3, 1 }, { 5,  1, 3, 0 },   /* right */
-    { 24, 1, 0, 1 }, { 25, 1, 0, 0 },   /* rotate */
-    { 44, 1, 2, 1 }, { 45, 1, 2, 0 },   /* left */
-    { 64, 1, 1, 1 }, { 65, 1, 1, 0 },   /* soft drop */
-};
-#define TETRIS_DEMO_LEN ((int)(sizeof(TETRIS_DEMO) / sizeof(TETRIS_DEMO[0])))
-
-/* Breakout demo: paddle left, then right, while the ball bounces. Codes:
- * 0 Left, 1 Right. */
-static const step BREAKOUT_DEMO[] = {
-    { 4,  1, 0, 1 }, { 24, 1, 0, 0 },
-    { 36, 1, 1, 1 }, { 76, 1, 1, 0 },
-};
-#define BREAKOUT_DEMO_LEN ((int)(sizeof(BREAKOUT_DEMO) / sizeof(BREAKOUT_DEMO[0])))
-
-/* Invaders demo: sweep right, shoot, sweep left, shoot. Codes: 0 Left,
- * 1 Right, 2 Shoot. */
-static const step INVADERS_DEMO[] = {
-    { 2,  1, 1, 1 }, { 10, 1, 2, 1 }, { 11, 1, 2, 0 },
-    { 30, 1, 2, 1 }, { 31, 1, 2, 0 }, { 40, 1, 1, 0 },
-    { 42, 1, 0, 1 }, { 50, 1, 2, 1 }, { 51, 1, 2, 0 },
-    { 70, 1, 2, 1 }, { 71, 1, 2, 0 }, { 80, 1, 0, 0 },
-};
-#define INVADERS_DEMO_LEN ((int)(sizeof(INVADERS_DEMO) / sizeof(INVADERS_DEMO[0])))
-
 static const step RACER_CAVE_DEMO[] = {
     { 4, 1, 0, 1 }, { 12, 1, 0, 0 },
     { 20, 1, 1, 1 }, { 36, 1, 1, 0 },
 };
-static const step MAZE_DEMO[] = {
+static const step DPAD_DEMO[] = {
     { 4, 1, 3, 1 }, { 20, 1, 3, 0 },
     { 24, 1, 1, 1 }, { 40, 1, 1, 0 },
 };
 static const step GALLERY_DEMO[] = {
     { 4, 1, 3, 1 }, { 20, 1, 3, 0 },
     { 4, 1, 4, 1 }, { 80, 1, 4, 0 },
-};
-
-/* Jumpman demo: hold Right and use short, regular jumps through the opening
- * beats. The authored level is deliberately readable in a 90-frame capture:
- * the player clears the first goomba and approaches the pipe. Codes: 0 Left,
- * 1 Right, 2 Jump. */
-static const step JUMPMAN_DEMO[] = {
-    { 0, 1, 1, 1 },
-    { 4, 1, 2, 1 }, { 10, 1, 2, 0 },
-    { 22, 1, 2, 1 }, { 28, 1, 2, 0 },
-    { 40, 1, 2, 1 }, { 46, 1, 2, 0 },
-    { 58, 1, 2, 1 }, { 64, 1, 2, 0 },
-    { 76, 1, 2, 1 }, { 82, 1, 2, 0 },
 };
 
 static void print_ascii(const uint8_t *rgb, int w, int h)
@@ -175,21 +107,15 @@ static void feed_demo(const ml_game_vt *g, ml_host_session *h, ml_net **ctrl,
     const step *demo = DEMO;
     int n = DEMO_LEN;
     if (!strcmp(g->id, "snake"))    { demo = SNAKE_DEMO;    n = SNAKE_DEMO_LEN; }
-    else if (!strcmp(g->id, "tetris"))   { demo = TETRIS_DEMO;    n = TETRIS_DEMO_LEN; }
-    else if (!strcmp(g->id, "breakout")) { demo = BREAKOUT_DEMO;  n = BREAKOUT_DEMO_LEN; }
-    else if (!strcmp(g->id, "invaders")) { demo = INVADERS_DEMO;  n = INVADERS_DEMO_LEN; }
     else if (!strcmp(g->id, "racer") || !strcmp(g->id, "cave")) {
         demo = RACER_CAVE_DEMO;
         n = (int)(sizeof(RACER_CAVE_DEMO) / sizeof(RACER_CAVE_DEMO[0]));
-    } else if (!strcmp(g->id, "maze")) {
-        demo = MAZE_DEMO;
-        n = (int)(sizeof(MAZE_DEMO) / sizeof(MAZE_DEMO[0]));
+    } else if (!strcmp(g->id, "maze") || !strcmp(g->id, "probe")) {
+        demo = DPAD_DEMO;
+        n = (int)(sizeof(DPAD_DEMO) / sizeof(DPAD_DEMO[0]));
     } else if (!strcmp(g->id, "gallery")) {
         demo = GALLERY_DEMO;
         n = (int)(sizeof(GALLERY_DEMO) / sizeof(GALLERY_DEMO[0]));
-    } else if (!strcmp(g->id, "jumpman")) {
-        demo = JUMPMAN_DEMO;
-        n = (int)(sizeof(JUMPMAN_DEMO) / sizeof(JUMPMAN_DEMO[0]));
     }
     uint16_t seq = 0;
     for (int i = 0; i < n; i++) {
@@ -269,11 +195,10 @@ static int render_frame(const ml_game_vt *g, int w, int h, int scale, bool led,
     return ok ? 0 : 1;
 }
 
-static int run_peer(int w, int h, int scale, bool led, int mirror_pct,
+static int run_peer(const ml_game_vt *g, int w, int h, int scale, bool led, int mirror_pct,
                     bool ascii, const char *host_path, const char *peer_path,
                     bool want_hash)
 {
-    const ml_game_vt *g = &ml_game_rally;
     ml_host_opts opts = { .game = g, .panel_w = w, .panel_h = h, .seed = 1 };
     ml_host_session *hs = ml_host_open(&opts);
     ml_peer_session *peer = ml_host_attach_peer(hs);
@@ -281,7 +206,7 @@ static int run_peer(int w, int h, int scale, bool led, int mirror_pct,
     ml_canvas_init(&ch, w, h, NULL);
     ml_canvas_init(&cp, w, h, NULL);
     (void)want_hash;
-    int players = 2;
+    int players = g->max_players < 2 ? g->max_players : 2;
     ml_net *ctrl[2] = {0};
     for (int i = 0; i < players; i++)
         ctrl[i] = ml_host_attach_controller(hs, (uint16_t)(i + 1), "p", ML_CAP_BUTTON);
@@ -335,7 +260,7 @@ static int run_replay(const char *path, int scale, bool led, int mirror_pct,
     if (!ml_journal_read_header(j, id, &seed, &pw, &ph, &players, &ticks)) {
         ml_journal_close(j); return 1;
     }
-    const ml_game_vt *g = find_game(id);
+    const ml_game_vt *g = ml_fw_game_find(id);
     if (!g) { fprintf(stderr, "error: journal is for unknown game '%s'\n", id);
               ml_journal_close(j); return 1; }
 
@@ -389,7 +314,7 @@ int main(int argc, char **argv)
     if (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help")) { usage(argv[0]); return 0; }
 
     const char *game_name = argv[1];
-    const ml_game_vt *game = find_game(game_name);
+    const ml_game_vt *game = ml_fw_game_find(game_name);
     if (!game) { fprintf(stderr, "error: unknown game '%s'\n", game_name); return 2; }
 
     int W = 64, H = 32;
@@ -436,7 +361,7 @@ int main(int argc, char **argv)
         char hpath[256], ppath[256];
         snprintf(hpath, sizeof(hpath), "out/%s-%dx%d-peer-host.png", game_name, W, H);
         snprintf(ppath, sizeof(ppath), "out/%s-%dx%d-peer.png", game_name, W, H);
-        return run_peer(W, H, scale, led, mirror_pct, ascii,
+        return run_peer(game, W, H, scale, led, mirror_pct, ascii,
                         out ? out : hpath, ppath, want_hash);
     }
 

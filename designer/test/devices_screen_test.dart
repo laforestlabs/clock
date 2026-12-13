@@ -29,11 +29,15 @@ import 'package:mirror_designer/src/services/mirror_devices.dart';
 import 'package:mirror_designer/src/services/mirror_display.dart';
 import 'package:mirror_designer/src/services/mirror_discovery.dart';
 import 'package:mirror_designer/src/services/mirror_lan.dart';
+import 'package:mirror_designer/src/services/mirror_owner.dart';
 import 'package:mirror_designer/src/ui/add_device_screen.dart';
 import 'package:mirror_designer/src/ui/device_preview.dart';
 import 'package:mirror_designer/src/ui/device_routes.dart';
 import 'package:mirror_designer/src/ui/device_screen.dart';
 import 'package:mirror_designer/src/ui/devices_screen.dart';
+
+import 'support/credit_links.dart';
+import 'support/test_owners.dart';
 
 final class _BluetoothPlatform extends FlutterBluePlusPlatform {
   final states = StreamController<BmBluetoothAdapterState>.broadcast();
@@ -115,12 +119,13 @@ Map<String, Object?> _saved({
       'last_seen': lastSeen?.toUtc().toIso8601String(),
     };
 
-MirrorFrame _frame({int sequence = 7}) => MirrorFrame(
+MirrorFrame _frame({int sequence = 7, DisplayMode mode = DisplayMode.clock}) =>
+    MirrorFrame(
       width: 64,
       height: 32,
       sequence: sequence,
       brightness: 128,
-      mode: DisplayMode.clock,
+      mode: mode,
       flip180: false,
       rgb: _pattern(1),
     );
@@ -148,7 +153,7 @@ bool _isMirrorGreen(List<int> pixel) =>
 
 /// The LAN client, with per-endpoint scripted answers.
 class _Lan extends MirrorLan {
-  _Lan(this.endpoint) : super(endpoint);
+  _Lan(this.endpoint) : super(endpoint, ownerId: null);
 
   final String endpoint;
 
@@ -205,6 +210,8 @@ class _Session extends Fake implements BleSession {
   _Session(this.info);
 
   final MirrorDeviceInfo info;
+  @override
+  String get ownerId => info.id;
 
   @override
   Future<MirrorDeviceInfo?> getDeviceInfo() async => info;
@@ -245,6 +252,8 @@ class _Connection extends MirrorConnection {
     required String id,
     required String name,
     Duration timeout = const Duration(seconds: 35),
+    String? expectedOwnerId,
+    OwnerCheckPrompt? verifyOwner,
   }) async {
     connects++;
     final info = this.info;
@@ -270,6 +279,8 @@ class _Dashboard {
     registry = MirrorDevices(
       connectionFactory: createConnection,
       lanFactory: lan,
+      readOwner: owners.read,
+      forgetOwner: owners.forget,
       browse: browse,
       scan: ({Duration timeout = const Duration(seconds: 6)}) async =>
           <BleScanEntry>[],
@@ -280,6 +291,7 @@ class _Dashboard {
   }
 
   late final MirrorDevices registry;
+  final TestOwners owners = TestOwners();
   final Map<String, _Lan> lans = <String, _Lan>{};
   final List<LanDevice> advertised = <LanDevice>[];
 
@@ -305,7 +317,7 @@ class _Dashboard {
     return connection;
   }
 
-  MirrorLan lan(String endpoint) =>
+  MirrorLan lan(String endpoint, String ownerId) =>
       lans.putIfAbsent(endpoint, () => _Lan(endpoint));
 
   _Lan lanAt(String endpoint) =>
@@ -345,7 +357,8 @@ Future<MirrorDevice> _addDevice(
         pictureReady: pictureReady,
         displayApi: displayApi,
       );
-  return dashboard.registry.addLan(host, port);
+  dashboard.owners.enroll(id);
+  return dashboard.registry.addLan(host, port, pairedId: id);
 }
 
 /// Reads the persisted list, the way the app root does at launch. The
@@ -822,6 +835,52 @@ void main() {
         reason: 'a narrow grid tile keeps the panel above the text');
   });
 
+  testWidgets('clock preview credits follow the captured frame, not the mode setting',
+      (tester) async {
+    final urls = captureCreditLinks(tester);
+    final dashboard = _Dashboard();
+    final registry = dashboard.registry;
+    addTearDown(registry.dispose);
+    await loadRegistry(tester, registry);
+    late final MirrorDevice device;
+    await tester.runAsync(() async {
+      device = await _addDevice(dashboard, host: '127.0.0.1', port: 8080);
+      await registry.refresh(device, includeFrame: true);
+    });
+
+    await pumpHome(tester, registry, size: const Size(360, 800));
+    expect(urls, isEmpty);
+    await tester.tap(find.text('Open-Meteo'));
+    await tester.pump();
+    expect(urls, ['https://open-meteo.com/']);
+    expect(find.byType(DeviceScreen), findsNothing);
+
+    await tester.tap(find.text('Hall mirror'));
+    await settleRoute(tester);
+    for (final label in ['Open-Meteo', 'CC BY 4.0', 'CAMS global', 'CAMS European ENSEMBLE']) {
+      await tester.tap(find.text(label));
+      await tester.pump();
+    }
+    expect(urls.skip(1), <String>[
+      'https://open-meteo.com/',
+      'https://creativecommons.org/licenses/by/4.0/',
+      'https://ads.atmosphere.copernicus.eu/datasets/cams-global-atmospheric-composition-forecasts',
+      'https://ads.atmosphere.copernicus.eu/datasets/cams-europe-air-quality-forecasts',
+    ]);
+
+    // Status still says clock, but the image the owner actually sees is a
+    // picture. Neither this page nor its dashboard thumbnail should credit it
+    // to the forecast service.
+    dashboard.lanAt('127.0.0.1:8080').frameBody =
+        () => _frame(sequence: 8, mode: DisplayMode.picture);
+    await tester.runAsync(() => registry.refresh(device, includeFrame: true));
+    await tester.pump();
+    expect(find.text('Open-Meteo'), findsNothing);
+    await tester.tap(find.byTooltip('Back to Devices'));
+    await settleRoute(tester);
+    expect(find.text('Open-Meteo'), findsNothing);
+  });
+
   // The device page reads its preview off the record, so a frame that lands
   // after the page opened only reaches the panel if the record announces it.
   // The page decodes through `dart:ui` itself (the decoder seam lives on
@@ -928,12 +987,13 @@ void main() {
     _temps.add(dir);
     const key = 'lan:127.0.0.1:8080';
     final name = base64Url.encode(utf8.encode(key)).replaceAll('=', '');
-    File('${dir.path}/$name.frame')
+    final owner = base64Url.encode(utf8.encode('aaaa00000001'));
+    File('${dir.path}/$name.$owner.frame')
         .writeAsBytesSync(encodeMirrorFrame(_frame()));
     final frameAt = DateTime.utc(2026, 9, 21, 11, 30);
     SharedPreferences.setMockInitialValues(<String, Object>{
       MirrorDevices.storeKey: jsonEncode(<String, Object>{
-        'version': 1,
+        'version': 2,
         'devices': <Object?>[
           <String, Object?>{
             'key': key,
@@ -951,6 +1011,7 @@ void main() {
     });
 
     final dashboard = _Dashboard(directory: dir);
+    dashboard.owners.enroll('aaaa00000001');
     addTearDown(dashboard.registry.dispose);
     await tester.runAsync(() => dashboard.registry.load());
     final device = dashboard.registry.devices.single;
@@ -1057,7 +1118,7 @@ void main() {
     final at = DateTime.utc(2026, 9, 21, 11, 59);
     SharedPreferences.setMockInitialValues(<String, Object>{
       MirrorDevices.storeKey: jsonEncode(<String, Object>{
-        'version': 1,
+        'version': 2,
         'devices': <Object?>[
           _saved(
             key: 'lan:127.0.0.1:8080',
@@ -1123,7 +1184,6 @@ void main() {
     final dashboard = _Dashboard();
     addTearDown(dashboard.registry.dispose);
     await tester.runAsync(() => dashboard.registry.load());
-    dashboard.lanAt('127.0.0.1:8080').statusBody = () => _status();
 
     await pumpHome(tester, dashboard.registry);
     expect(find.text('No devices yet'), findsOneWidget);
@@ -1133,14 +1193,19 @@ void main() {
     expect(find.byType(AddDeviceScreen), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, '127.0.0.1');
-    await tester.enterText(find.byType(TextField).last, '8080');
     await tester.tap(find.widgetWithText(FilledButton, 'Add address'));
     await settleRoute(tester);
     await settleRoute(tester);
 
     expect(dashboard.registry.devices, hasLength(1));
-    expect(find.text('Use smart clock'), findsOneWidget,
-        reason: 'the added device opens its own page');
+    expect(dashboard.registry.devices.single.id, isNull,
+        reason: 'entering an address cannot establish ownership');
+    expect(dashboard.registry.devices.single.port, 443);
+    expect(find.byType(DeviceScreen), findsOneWidget);
+    expect(find.byTooltip('Connect Bluetooth'), findsOneWidget,
+        reason: 'an address-only tile still needs physical pairing');
+    expect(find.text('Use smart clock'), findsNothing);
+    expect(dashboard.lans, isEmpty, reason: 'the address was never contacted');
   });
 
   testWidgets('a device that never answers is not listed under its address',
@@ -1185,17 +1250,18 @@ void main() {
     expect(find.textContaining('Could not search the network'), findsNothing);
   });
 
-  testWidgets('LAN discovery adds only mirrors that answer', (tester) async {
+  testWidgets('LAN discovery cannot add a self-announced mirror', (tester) async {
     final dashboard = _Dashboard()
       ..advertised.addAll(<LanDevice>[
-        LanDevice('127.0.0.1', 8080),
+        LanDevice('127.0.0.1', 443, id: 'aaaa00000001'),
         // Advertises the same service but is not a mirror: multicast announces
         // a service, not a device.
         LanDevice('127.0.0.1', 8081),
       ]);
     addTearDown(dashboard.registry.dispose);
     await loadRegistry(tester, dashboard.registry);
-    dashboard.lanAt('127.0.0.1:8080').statusBody =
+    final announced = dashboard.lanAt('127.0.0.1:443');
+    announced.statusBody =
         () => _status(id: 'aaaa00000001', name: 'Hall mirror');
     dashboard.lanAt('127.0.0.1:8081').statusError =
         MirrorApiException('not a mirror');
@@ -1206,8 +1272,56 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(dashboard.registry.devices, hasLength(1));
-    expect(find.text('Hall mirror'), findsOneWidget);
+    expect(dashboard.registry.devices, isEmpty);
+    expect(find.text('Hall mirror'), findsNothing);
+    expect(announced.statusCalls, 0);
+  });
+
+  testWidgets('Forget confirms the selected phone grant and returns to the dashboard', (tester) async {
+    final dashboard = _Dashboard();
+    final registry = dashboard.registry;
+    addTearDown(registry.dispose);
+    await loadRegistry(tester, registry);
+    late final MirrorDevice hall;
+    await tester.runAsync(() async {
+      hall = await _addDevice(dashboard, host: '127.0.0.1', port: 8080);
+      await _addDevice(dashboard, host: '127.0.0.2', port: 8081,
+          id: 'bbbb00000002', name: 'Study mirror');
+    });
+    await pumpHome(tester, registry);
+    await tester.tap(find.text('Hall mirror'));
+    await settleRoute(tester);
+    await tester.tap(find.byTooltip('Device settings'));
+    await settleRoute(tester);
+    final tile = find.text('Forget this mirror');
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await settleRoute(tester);
+    await tester.tap(find.text('Cancel'));
+    await settleRoute(tester);
+    expect(await dashboard.owners.read(hall.id!), isNotNull);
+
+    await tester.tap(tile);
+    await settleRoute(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+    // A removal may be waiting for the previous preview write as well as
+    // unlinking its file. Service both real filesystem events and widget
+    // microtasks until the dashboard actually appears, without blocking one
+    // event loop on the other or assuming a fixed number of route frames.
+    final elapsed = Stopwatch()..start();
+    while (find.byType(DeviceScreen).evaluate().isNotEmpty ||
+        find.text('Study mirror').evaluate().isEmpty) {
+      if (elapsed.elapsed > const Duration(seconds: 3)) {
+        fail('Forget did not return to the dashboard');
+      }
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(await dashboard.owners.read(hall.id!), isNull);
+    expect(await dashboard.owners.read('bbbb00000002'), isNotNull);
+    expect(find.text('Hall mirror'), findsNothing);
+    expect(find.text('Study mirror'), findsOneWidget);
+    expect(find.byType(DeviceScreen), findsNothing);
   });
 
   testWidgets('the grid fits a phone and a desktop at large text scale',
@@ -1330,14 +1444,13 @@ void main() {
       baseMode: DisplayMode.clock,
       pictureReady: false,
     );
-    late final MirrorDevice device;
-    await tester.runAsync(() async {
-      device = await dashboard.registry.addBle(BleScanEntry(
-        BluetoothDevice.fromId('REMOTE-1'),
-        'Twirling Elephant',
-        -40,
-      ));
-    });
+    // The fake radio and preferences share this widget clock; no native I/O
+    // is involved in an address-less Bluetooth enrollment.
+    final device = await dashboard.registry.addBle(BleScanEntry(
+      BluetoothDevice.fromId('REMOTE-1'),
+      'Twirling Elephant',
+      -40,
+    ));
     expect(device.endpoint, isNull, reason: 'no Wi-Fi address on this record');
     expect(device.bleConnected, isTrue);
 
@@ -1351,10 +1464,11 @@ void main() {
       (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       MirrorDevices.storeKey: jsonEncode(<String, Object>{
-        'version': 1,
+        'version': 2,
         'devices': <Object?>[
           <String, Object?>{
             'key': 'ble:REMOTE-1',
+            'id': 'aaaa00000001',
             'name': 'Painting Finch',
             'ble_id': 'REMOTE-1',
             'port': 80,

@@ -7,15 +7,10 @@
 // changes, one [MirrorConnection] for its Bluetooth link, one mutable LAN
 // endpoint, and the last actual frame the mirror sent.
 //
-// Two rules shape the rest of the file. The first is that identity is the
-// firmware ID derived from the Wi-Fi MAC, reported identically over LAN and
-// BLE — names, RSSI and assumed MAC arithmetic are not identity, and merging
-// two records that describe different hardware (or splitting one that was
-// renamed) is worse than keeping a duplicate. The second is that a mutation
-// is pinned to the device it was dispatched to: the endpoint and BLE session
-// are captured before the first await, stable identity is rechecked against
-// the record before writing, and an address that now answers as a *different*
-// mirror is invalidated rather than written to.
+// Only the owner identity verified during physical Bluetooth pairing can bind
+// a record. LAN addresses and mDNS records are routing hints. Each network
+// request independently authenticates the stored pin and bearer for that
+// identity, even when DHCP reuses an unchanged address between two requests.
 
 import 'dart:async';
 import 'dart:collection';
@@ -33,6 +28,7 @@ import 'mirror_connection.dart';
 import 'mirror_display.dart';
 import 'mirror_discovery.dart';
 import 'mirror_lan.dart';
+import 'mirror_owner.dart';
 
 /// Creates the BLE link for a record. The real implementation binds the seed
 /// fields into a [MirrorConnection]; tests replace it with a fake so the
@@ -44,9 +40,8 @@ typedef MirrorConnectionFactory = MirrorConnection Function({
   int panelHeight,
 });
 
-/// Creates the HTTP client for one `host:port` endpoint. The endpoint string
-/// is used verbatim, so a non-default mDNS or manual port survives.
-typedef LanFactory = MirrorLan Function(String endpoint);
+/// Creates the LAN transport bound to one endpoint *and* selected owner ID.
+typedef LanFactory = MirrorLan Function(String endpoint, String ownerId);
 
 /// Browses mDNS for mirrors. Defaults to [browseMdns].
 typedef LanBrowser = Stream<LanDevice> Function({Duration timeout});
@@ -94,7 +89,7 @@ class MirrorDevice extends ChangeNotifier {
     required String name,
     String? bleId,
     String? host,
-    int port = 80,
+    int port = mirrorHttpsPort,
     int width = 0,
     int height = 0,
     bool flip180 = false,
@@ -163,13 +158,12 @@ class MirrorDevice extends ChangeNotifier {
   bool _uploading = false;
   String? _error;
   bool _removed = false;
+  Future<void>? _forgetting;
   MirrorDevice? _mergedInto;
 
-  /// The LAN transport for the current endpoint, and the endpoint it was
-  /// built for. Rebuilt when the address changes, which also invalidates the
-  /// identity check that went with the old one.
+  /// The selected owner's client, plus any address hint being verified.
   MirrorLan? _lan;
-  String? _lanEndpoint;
+  MirrorLan? _candidateLan;
 
   /// Bumped whenever the endpoint changes or is invalidated. A mutation only
   /// trusts a captured endpoint while this is unchanged.
@@ -190,6 +184,8 @@ class MirrorDevice extends ChangeNotifier {
   /// `frame_at` is this value, never the held frame's, so the document and
   /// the cached file always describe the same image.
   DateTime? _savedFrameAt;
+  DateTime? _queuedFrameAt;
+  Future<void> _frameWrites = Future<void>.value();
 
   /// When this record's volatile fields were last written to prefs.
   DateTime? _persistedAt;
@@ -244,6 +240,10 @@ class MirrorDevice extends ChangeNotifier {
   /// The last actual frame from the mirror's framebuffer. Only bytes the
   /// device sent appear here; a local framing preview never does.
   MirrorFrame? get frame => _frame;
+
+  /// Completes after the preview and its timestamp already queued for disk
+  /// have been written. This does not force a throttled frame into the cache.
+  Future<void> get pendingPreviewWrite => _frameWrites;
 
   /// Whether the latest snapshot request succeeded on the current LAN link.
   bool get frameFresh => _frameFresh && lanReachable;
@@ -360,14 +360,19 @@ class MirrorDevice extends ChangeNotifier {
 class MirrorDevices extends ChangeNotifier {
   MirrorDevices({
     MirrorConnectionFactory connectionFactory = _defaultConnectionFactory,
-    LanFactory lanFactory = MirrorLan.new,
+    LanFactory? lanFactory,
+    OwnerReader readOwner = OwnerStore.read,
+    Future<void> Function(String) forgetOwner = OwnerStore.forget,
     LanBrowser browse = browseMdns,
     BleScanner scan = scanForMirrors,
     BleReadyProbe ensureBleReady = _defaultBleReady,
     PreviewDirectory? previewDirectory,
     DateTime Function() now = DateTime.now,
   })  : _connectionFactory = connectionFactory,
-        _lanFactory = lanFactory,
+        _readOwner = readOwner,
+        _forgetOwner = forgetOwner,
+        _lanFactory = lanFactory ?? ((endpoint, id) =>
+            MirrorLan(endpoint, ownerId: id, readOwner: readOwner)),
         _browse = browse,
         _scan = scan,
         _ensureBleReady = ensureBleReady,
@@ -415,19 +420,23 @@ class MirrorDevices extends ChangeNotifier {
 
   final MirrorConnectionFactory _connectionFactory;
   final LanFactory _lanFactory;
+  final OwnerReader _readOwner;
+  final Future<void> Function(String) _forgetOwner;
   final LanBrowser _browse;
   final BleScanner _scan;
   final BleReadyProbe _ensureBleReady;
   final PreviewDirectory _previewDirectoryOf;
   final DateTime Function() _now;
 
-  /// The LAN transport every request to a mirror goes through. Exposed so the
-  /// firmware upload - the one caller that sends bytes without a record-level
-  /// mutation to hang off - uses the same transport as everything else, and so
-  /// a test can answer it instead of the network.
-  LanFactory get lanFactory => _lanFactory;
+  /// The picture preflight uses the same selected owner and pinned transport
+  /// as the subsequent upload; a raw TCP listener is not a reachable mirror.
+  Future<bool> reachable(MirrorDevice device) async {
+    _require(device);
+    return await _lanFor(device)?.reachable() ?? false;
+  }
 
   final List<MirrorDevice> _devices = <MirrorDevice>[];
+  MirrorDevice? _pairingCandidate;
   final _RefreshGate _refreshGate = _RefreshGate(_refreshLimit);
 
   /// One refresh in flight per record; a second call joins it.
@@ -453,10 +462,10 @@ class MirrorDevices extends ChangeNotifier {
   bool _disposed = false;
   Directory? _previewDir;
 
-  Future<void> _persistTail = Future<void>.value();
+  late Future<void> _persistTail = Future<void>.value();
   bool _persistDirty = false;
   Future<void>? _persistPending;
-  Future<void> _handoverTail = Future<void>.value();
+  late Future<void> _handoverTail = Future<void>.value();
 
   /// The known devices, in the order they were persisted.
   List<MirrorDevice> get devices => List<MirrorDevice>.unmodifiable(_devices);
@@ -490,11 +499,13 @@ class MirrorDevices extends ChangeNotifier {
     if (_loaded) return;
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(storeKey);
+    var legacy = false;
 
     if (raw == null) {
       await _migrateLegacy(prefs);
     } else {
       final parsed = _parseStore(raw);
+      legacy = parsed.legacy;
       _devices.addAll(parsed.devices);
       if (parsed.warning != null) _setWarning(parsed.warning!);
     }
@@ -502,7 +513,7 @@ class MirrorDevices extends ChangeNotifier {
       device._startListening();
     }
     _loaded = true;
-    await _loadPreviews();
+    await _loadPreviews(legacy: legacy);
     await _healDuplicates();
     notifyListeners();
     // A dashboard that armed while the document was still being read gets its
@@ -518,7 +529,6 @@ class MirrorDevices extends ChangeNotifier {
   /// mirror. The earlier record is the one that survives, as in [_merge].
   Future<void> _healDuplicates() async {
     final seenIds = <String, MirrorDevice>{};
-    final seenBleIds = <String, MirrorDevice>{};
     for (final device in List<MirrorDevice>.of(_devices)) {
       final id = device._id;
       if (id != null) {
@@ -528,15 +538,6 @@ class MirrorDevices extends ChangeNotifier {
           continue;
         }
         seenIds[id] = device;
-      }
-      final bleId = device._bleId;
-      if (bleId != null) {
-        final twin = seenBleIds[bleId];
-        if (twin != null) {
-          await _merge(twin, device);
-          continue;
-        }
-        seenBleIds[bleId] = device;
       }
     }
   }
@@ -570,7 +571,7 @@ class MirrorDevices extends ChangeNotifier {
   /// Reads the document. A corrupt record is skipped without taking the rest
   /// of the list with it; a corrupt document leaves an empty registry and a
   /// visible warning rather than pretending the devices were never there.
-  ({List<MirrorDevice> devices, String? warning}) _parseStore(String raw) {
+  ({List<MirrorDevice> devices, String? warning, bool legacy}) _parseStore(String raw) {
     final devices = <MirrorDevice>[];
     String? warning;
     Object? root;
@@ -579,15 +580,17 @@ class MirrorDevices extends ChangeNotifier {
     } on FormatException {
       return (
         devices: devices,
+        legacy: false,
         warning: 'The saved device list could not be read; starting empty.',
       );
     }
     if (root is! Map<String, dynamic> ||
-        (root['version'] is int && root['version'] != 1) ||
+        (root['version'] != null && root['version'] != 1 && root['version'] != 2) ||
         root['devices'] is! List) {
       return (
         devices: devices,
         warning: 'The saved device list could not be read; starting empty.',
+        legacy: false,
       );
     }
     final keys = <String>{};
@@ -596,14 +599,14 @@ class MirrorDevices extends ChangeNotifier {
         warning ??= 'One saved device was unreadable and was skipped.';
         continue;
       }
-      final device = _recordFromJson(entry);
+      final device = _recordFromJson(entry, legacy: root['version'] != 2);
       if (device == null || !keys.add(device.key)) {
         warning ??= 'One saved device was unreadable and was skipped.';
         continue;
       }
       devices.add(device);
     }
-    return (devices: devices, warning: warning);
+    return (devices: devices, warning: warning, legacy: root['version'] != 2);
   }
 
   /// A stored name as an older build may have written it.
@@ -624,7 +627,7 @@ class MirrorDevices extends ChangeNotifier {
     return name;
   }
 
-  MirrorDevice? _recordFromJson(Map<String, dynamic> json) {
+  MirrorDevice? _recordFromJson(Map<String, dynamic> json, {required bool legacy}) {
     final key = json['key'];
     if (key is! String || key.isEmpty) return null;
     String? text(Object? value) =>
@@ -635,13 +638,16 @@ class MirrorDevices extends ChangeNotifier {
     final bleId = text(json['ble_id']);
     if (host == null && bleId == null) return null;
     final port = json['port'];
+    final id = text(json['id']);
     return _create(
       key: key,
-      id: text(json['id']),
+      // The old app accepted a firmware ID from plain HTTP or mDNS. Keep its
+      // tile and address, but only a new owner proof can bind an identity.
+      id: !legacy && id != null && _ownerIdPattern.hasMatch(id) ? id : null,
       name: _migratedName(text(json['name'])),
       bleId: bleId,
       host: host,
-      port: port is int && port > 0 ? port : 80,
+      port: port is int && port > 0 && port != 80 ? port : mirrorHttpsPort,
       width: count(json['width'], 0),
       height: count(json['height'], 0),
       flip180: json['flip180'] == true,
@@ -659,31 +665,42 @@ class MirrorDevices extends ChangeNotifier {
   /// Loads each record's saved frame. The bytes are validated by decoding
   /// them: a truncated or foreign file drops the preview and its timestamp
   /// rather than showing an image no mirror ever sent.
-  Future<void> _loadPreviews() async {
-    var dropped = false;
+  Future<void> _loadPreviews({required bool legacy}) async {
+    var changed = legacy;
     for (final device in _devices) {
       final at = device._frameAt;
-      if (at == null) continue;
+      if (at == null && !legacy) continue;
+      final id = device.id;
       try {
-        final file = await _previewFile(device.key);
-        final bytes = await file.readAsBytes();
-        device._frame = decodeMirrorFrame(bytes);
-        device._frameAt = at;
-        device._savedFrameAt = at;
-      } catch (_) {
-        device._frame = null;
-        device._frameAt = null;
-        device._savedFrameAt = null;
-        dropped = true;
+        final file = await _previewFile(device.key, legacy ? null : id);
+        if (legacy || id == null || (await _readOwner(id))?.id != id) {
+          // The old app accepted frames from any HTTP server. Even an owner
+          // credential acquired later cannot authenticate those old bytes.
+          if (await file.exists()) await file.delete();
+        } else {
+          final bytes = await file.readAsBytes();
+          if (_disposed || device._removed) continue;
+          device._frame = decodeMirrorFrame(bytes);
+          device._savedFrameAt = at;
+          continue;
+        }
+      } on FileSystemException {
+        // Missing or inaccessible cache.
+      } on MirrorApiException {
+        // Invalid snapshot.
+      } on OwnerAccessException {
+        // No verified local owner available; never show the cached image.
       }
+      device._frameAt = null;
+      changed = true;
     }
-    if (dropped) await _persist();
+    if (changed) await _persist();
   }
 
   // ------------------------------------------------------------ persistence
 
   String _encodeStore() => jsonEncode(<String, Object?>{
-        'version': 1,
+        'version': 2,
         'devices': <Object?>[
           for (final device in _devices)
             <String, Object?>{
@@ -721,9 +738,9 @@ class MirrorDevices extends ChangeNotifier {
           try {
             final prefs = await SharedPreferences.getInstance();
             _lastPersistOk = await prefs.setString(storeKey, _encodeStore());
-          } catch (e) {
+          } catch (_) {
             _lastPersistOk = false;
-            _setWarning('Could not save the device list: $e');
+            _setWarning('Could not save the device list.');
           }
         }
       } finally {
@@ -789,27 +806,45 @@ class MirrorDevices extends ChangeNotifier {
     return _previewDir = dir;
   }
 
-  Future<File> _previewFile(String key) async {
+  Future<File> _previewFile(String key, String? ownerId) async {
     final dir = await _previewDirectory();
     final name = base64Url.encode(utf8.encode(key)).replaceAll('=', '');
-    return File('${dir.path}/$name.frame');
+    // The unqualified path is only ever used to discard a legacy preview.
+    final suffix = ownerId == null ? '' : '.${base64Url.encode(utf8.encode(ownerId))}';
+    return File('${dir.path}/$name$suffix.frame');
   }
 
   /// Writes the held frame, then the timestamp that describes it. The bytes
   /// and `frame_at` are written together so a reload never claims an age for
   /// an image it does not have.
-  Future<void> _saveFrame(MirrorDevice device) async {
+  Future<void> _saveFrame(MirrorDevice device) {
     final frame = device._frame;
     final at = device._frameAt;
-    if (frame == null || at == null || device._removed || _disposed) return;
-    try {
-      final file = await _previewFile(device.key);
-      await file.writeAsBytes(encodeMirrorFrame(frame), flush: true);
-      device._savedFrameAt = at;
-      await _persist();
-    } catch (e) {
-      _setWarning('Could not save the device preview: $e');
+    final id = device.id;
+    if (frame == null || at == null || id == null || device._queuedFrameAt == at) {
+      return device._frameWrites;
     }
+    device._queuedFrameAt = at;
+    return device._frameWrites = device._frameWrites.then((_) async {
+      try {
+        if (device._removed || _disposed || device._savedFrameAt == at) return;
+        final file = await _previewFile(device.key, id);
+        await file.writeAsBytes(encodeMirrorFrame(frame), flush: true);
+        if (device._removed || _disposed) return;
+        device._savedFrameAt = at;
+        await _persist();
+      } on FileSystemException {
+        _setWarning('Could not save the device preview.');
+      } finally {
+        if (device._queuedFrameAt == at) device._queuedFrameAt = null;
+      }
+    });
+  }
+
+  Future<void> _deletePreview(MirrorDevice device) async {
+    await device.pendingPreviewWrite;
+    final file = await _previewFile(device.key, device.id);
+    if (await file.exists()) await file.delete();
   }
 
   static MirrorConnection _defaultConnectionFactory({
@@ -847,7 +882,7 @@ class MirrorDevices extends ChangeNotifier {
     required String name,
     String? bleId,
     String? host,
-    int port = 80,
+    int port = mirrorHttpsPort,
     int width = 0,
     int height = 0,
     bool flip180 = false,
@@ -920,6 +955,9 @@ class MirrorDevices extends ChangeNotifier {
     if (device._removed || !_devices.contains(device)) {
       throw MirrorRegistryException('This device is no longer in the list.');
     }
+    if (device._forgetting != null) {
+      throw MirrorRegistryException('This mirror is being forgotten.');
+    }
   }
 
   void _checkAlive() {
@@ -930,8 +968,8 @@ class MirrorDevices extends ChangeNotifier {
 
   // -------------------------------------------------------------- discovery
 
-  /// Browses mDNS and adds mirrors it can confirm. Runs at most one browse at
-  /// a time; a second call joins the run in flight.
+  /// Updates addresses of already-enrolled mirrors. Concurrent callers share
+  /// one browse; a network announcement never creates an owner record.
   Future<void> refreshDiscovery() {
     if (_disposed) return Future<void>.value();
     final running = _discovery;
@@ -959,77 +997,58 @@ class MirrorDevices extends ChangeNotifier {
     }
   }
 
-  /// A device found by mDNS is only added once its `/api/status` identifies a
-  /// mirror: multicast advertises the service, not the hardware, and adding
-  /// an unconfirmed address would put a tile on the dashboard that is not a
-  /// mirror at all.
+  /// A TXT ID can suggest a *known* record whose address may have changed.
+  /// Never add a device, change a Bluetooth alias, or use a friendly name
+  /// based on what multicast says.
   Future<void> _consider(LanDevice found) async {
-    if (_disposed || found.ip.isEmpty) return;
-    final port = found.port > 0 ? found.port : 80;
-    if (_byKey('lan:${found.ip}:$port') != null) return;
-    for (final device in _devices) {
-      if (device._host == found.ip && device._port == port) return;
-    }
-    final lan = _lanFactory('${found.ip}:$port');
-    final MirrorStatus status;
+    if (_disposed || found.port != mirrorHttpsPort || found.ip.isEmpty) return;
+    final device = deviceForId(found.id);
+    if (device == null || device.endpoint == '${found.ip}:${found.port}') return;
     try {
-      status = await lan.status();
-    } catch (_) {
-      return; // unreachable or not our device; nothing to show yet
+      await _confirmAddress(device, found.ip, found.port);
+    } on MirrorApiException {
+      // Not this mirror, not enrolled, or no longer reachable.
+    } on MirrorRegistryException {
+      // Removed or rehomed since discovery started.
     }
-    if (_disposed) return;
-    if (status.id == null && (status.width <= 0 || status.height <= 0)) return;
-    final key = 'lan:${found.ip}:$port';
-    if (_byKey(key) != null) return;
-    final device = _create(
-      key: key,
-      // The advertisement's name is the mirror's own, so a discovered record
-      // is never briefly unnamed; the status this run already read confirms it
-      // and can still correct it.
-      name: found.name,
-      host: found.ip,
-      port: port,
-    );
-    device._lan = lan;
-    device._lanEndpoint = '${found.ip}:$port';
-    _devices.add(device);
-    device._startListening();
-    // The status just came back from this address, so it is a working one.
-    // Saying so before the identity check matters: a merge moves this record
-    // onto the address that answered, and a record that already had a dead
-    // one (the setup address a mirror was added under, say) must not keep it.
-    _markLanSuccess(device);
-    await _applyStatus(device, status);
-    if (found.bleAddress.isNotEmpty) {
-      await _adoptBleAlias(device, found.bleAddress);
-    }
-    await _persist();
-    _noteChanged(device, structural: true);
   }
 
-  /// Takes the Bluetooth address a mirror advertises as its own, and folds in
-  /// the record a scan made for that hardware.
-  ///
-  /// The mirror is the only party that can say which Bluetooth address is
-  /// behind its Wi-Fi identity — the two MACs are related, but MAC arithmetic
-  /// is not identity here — and it says so in its mDNS TXT record. Two records
-  /// that both already carry a confirmed identity, and disagree, are left
-  /// alone: an advertisement that contradicts a device's own status is far
-  /// more likely to be another mirror than proof that two mirrors are one.
-  Future<void> _adoptBleAlias(MirrorDevice device, String address) async {
-    if (device._removed || device._bleId == address) return;
-    final twin = deviceForBleId(address);
-    if (twin == null || twin.key == device.key) {
-      // A record that was paired already keeps the alias it was paired with;
-      // the mirror reports the same address either way.
-      device._bleId ??= address;
-      return;
+  /// Confirm a candidate without disturbing the current endpoint on failure.
+  Future<void> _confirmAddress(MirrorDevice device, String host, int port) async {
+    _require(device);
+    final id = device.id!;
+    final generation = device._lanGeneration;
+    final lan = _lanFactory('$host:$port', id);
+    final previous = device._candidateLan;
+    if (!identical(previous, lan)) previous?.close();
+    device._candidateLan = lan;
+    var adopted = false;
+    try {
+      final status = await lan.status();
+      _require(device);
+      if (!identical(device._candidateLan, lan) || device.id != id ||
+          status.id != id || generation != device._lanGeneration) {
+        throw MirrorRegistryException('That address did not confirm the selected mirror.');
+      }
+      _setEndpoint(device, host, port, client: lan);
+      adopted = true;
+      _markLanSuccess(device);
+      _applyStatus(device, status, structural: true);
+    } finally {
+      if (identical(device._candidateLan, lan)) device._candidateLan = null;
+      if (!adopted && !identical(device._lan, lan)) lan.close();
     }
-    if (twin._id != null && device._id != null && twin._id != device._id) {
-      return;
-    }
-    final keep = _preferred(twin, device);
-    await _merge(keep, identical(keep, twin) ? device : twin);
+  }
+
+  void _setEndpoint(MirrorDevice device, String host, int port, {MirrorLan? client}) {
+    if (!identical(device._lan, client)) device._lan?.close();
+    device._host = host;
+    device._port = port;
+    device._lan = client;
+    device._lanGeneration++;
+    device._verifiedLanGeneration = null;
+    device._lanReachable = false;
+    device._frameFresh = false;
   }
 
   // --------------------------------------------------------------- add/remove
@@ -1040,69 +1059,128 @@ class MirrorDevices extends ChangeNotifier {
   /// offline tile the user can retry is more useful than a silent rejection.
   /// It is not the device's name: the tile is unnamed until the mirror
   /// answers and reports one.
-  Future<MirrorDevice> addLan(String host, int port) async {
+  Future<MirrorDevice> addLan(String host, int port, {String? pairedId}) async {
     _checkAlive();
     final trimmed = host.trim();
     if (trimmed.isEmpty) {
       throw MirrorRegistryException('Enter the mirror\'s address.');
     }
-    final wanted = port > 0 ? port : 80;
+    final wanted = port <= 0 || port == 80 ? mirrorHttpsPort : port;
     final key = 'lan:$trimmed:$wanted';
-    final existing = _byKey(key);
-    if (existing != null) {
-      await refresh(existing);
-      return existing._mergedInto ?? existing;
+    final selected = pairedId == null ? null : deviceForId(pairedId);
+    if (selected != null) {
+      await _confirmAddress(selected, trimmed, wanted);
+      return selected;
     }
-    final device =
-        _create(key: key, name: '', host: trimmed, port: wanted);
+    final existing = _byKey(key) ?? _devices.where(
+        (device) => device.host == trimmed && device.port == wanted).firstOrNull;
+    if (existing != null) {
+      // Typing an address may remember a placeholder, not select a grant.
+      // Require the enrolled tile to be selected by identity, even when its
+      // saved address currently matches what was typed.
+      if (pairedId != null || existing.id != null) {
+        throw MirrorRegistryException('Select the paired mirror for this address.');
+      }
+      return existing;
+    }
+    final device = _create(key: key, name: '', host: trimmed, port: wanted);
+    MirrorStatus? confirmed;
+    if (pairedId != null) {
+      // A selected Keystore ID may have outlived its dashboard record. A
+      // status authenticated for that exact ID can restore it, never TXT.
+      final lan = _lanFactory('$trimmed:$wanted', pairedId);
+      try {
+        final status = await lan.status();
+        if (_disposed || status.id != pairedId || _byKey(key) != null ||
+            deviceForId(pairedId) != null) {
+          throw MirrorRegistryException('Could not confirm the selected mirror.');
+        }
+        device._id = pairedId;
+        device._lan = lan;
+        confirmed = status;
+        _markLanSuccess(device);
+      } catch (_) {
+        lan.close();
+        device._connection.dispose();
+        device.dispose();
+        rethrow;
+      }
+    }
     _devices.add(device);
     device._startListening();
-    _noteChanged(device, structural: true);
-    await refresh(device);
-    // The first status can identify a mirror already known over Bluetooth;
-    // the caller gets the record that survived, not the one folded into it.
-    return device._mergedInto ?? device;
+    if (confirmed != null) {
+      _applyStatus(device, confirmed, structural: true);
+    } else {
+      _noteChanged(device, structural: true);
+    }
+    return device;
   }
 
   /// Adds (or returns) a mirror found by a BLE scan, and connects to it to
   /// read its identity. The identity decides whether this is a new device or
   /// the Bluetooth side of one already known over LAN.
-  Future<MirrorDevice> addBle(BleScanEntry entry) async {
+  Future<MirrorDevice> addBle(BleScanEntry entry, {OwnerCheckPrompt? verifyOwner}) async {
     _checkAlive();
     final remoteId = entry.device.remoteId.str;
     if (remoteId.isEmpty) {
       throw MirrorRegistryException('That Bluetooth device has no address.');
     }
-    final known = deviceForBleId(remoteId);
-    if (known != null) {
-      await connect(known);
-      return known._mergedInto ?? known;
-    }
-    var device = _byKey('ble:$remoteId');
-    if (device == null) {
-      device = _create(
-        key: 'ble:$remoteId',
-        bleId: remoteId,
-        // The advertised name is the mirror's own ("Dashing Dolphin"), so it
-        // is a name; the remote id is an address and is not one.
-        name: entry.name,
-      );
-      _devices.add(device);
-      device._startListening();
-      // Not persisted yet: if this turns out to be the Bluetooth side of a
-      // mirror already known over LAN, the record is folded into that one and
-      // the candidate must never reach the document.
-      notifyListeners();
-    }
-    final survivor = await _connectDevice(device);
-    await _persist();
-    return device._mergedInto ?? survivor ?? device;
+    late MirrorDevice result;
+    await _serializeHandover(() async {
+      _checkAlive();
+      final known = deviceForBleId(remoteId) ?? _byKey('ble:$remoteId');
+      // A public advertisement is not a tile, a display name or an identity.
+      // Don't publish/persist a new record before a verified session exists.
+      final device = known ?? _create(key: 'ble:$remoteId', bleId: remoteId, name: '');
+      if (known == null) _pairingCandidate = device;
+      try {
+        final survivor = await _connectDevice(device, verifyOwner: verifyOwner);
+        if (survivor == null) {
+          throw MirrorRegistryException(device.error ?? 'Could not verify the Bluetooth owner.');
+        }
+        result = survivor;
+      } finally {
+        if (identical(_pairingCandidate, device)) {
+          _pairingCandidate = null;
+          await _closeQuietly(device._connection);
+          device.dispose();
+        }
+      }
+    });
+    return result;
   }
 
-  /// Forgets a device: drops its record, closes its BLE link and removes its
-  /// cached preview.
-  Future<void> remove(MirrorDevice device) async {
+  /// Forgets only this phone's owner grant, private cache and saved tile.
+  Future<void> remove(MirrorDevice device) {
+    if (device._removed) return Future.value();
+    final running = device._forgetting;
+    if (running != null) return running;
+    _require(device);
+    return device._forgetting = _forget(device).whenComplete(() {
+      device._forgetting = null;
+    });
+  }
+
+  Future<void> _forget(MirrorDevice device) async {
+    device._lan?.close();
+    device._candidateLan?.close();
+    device._lan = device._candidateLan = null;
+    device._verifiedLanGeneration = null;
+    device._lanGeneration++;
+    device._lanReachable = false;
+    device._frameFresh = false;
+    final id = device.id ?? device._connection.session?.ownerId;
+    if (id != null) {
+      // On a Keystore failure retain the record so Forget can be retried.
+      try {
+        await _forgetOwner(id);
+      } on OwnerAccessException {
+        throw MirrorRegistryException('Could not erase the owner credentials. Try Forget again.');
+      }
+    }
     if (device._removed) return;
+    device._frame = null;
+    device._frameAt = null;
     _devices.remove(device);
     if (_activeKey == device.key) _activeKey = null;
     if (_autoKey == device.key) _autoKey = null;
@@ -1116,13 +1194,12 @@ class MirrorDevices extends ChangeNotifier {
     device._connection.dispose();
     device.dispose();
     try {
-      final file = await _previewFile(device.key);
-      if (file.existsSync()) await file.delete();
-    } catch (_) {
-      // The preview cache is best effort.
+      await _deletePreview(device);
+    } on FileSystemException {
+      _setWarning('Could not delete the cached preview.');
     }
     await _persist();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   // -------------------------------------------------------------- activation
@@ -1241,7 +1318,7 @@ class MirrorDevices extends ChangeNotifier {
     MirrorDevice? best;
     var bestRank = 0;
     for (final device in _devices) {
-      if (device._removed || device._bleId == null) continue;
+      if (device._removed || device._bleId == null || device.id == null) continue;
       final rank = device.key == _activeKey
           ? 3
           : device._connection.session != null
@@ -1352,11 +1429,9 @@ class MirrorDevices extends ChangeNotifier {
       {required bool includeFrame}) async {
     if (device._removed || device._uploading) return;
     final lan = _lanFor(device);
-    if (lan == null) {
-      // A Bluetooth-only record still learns its geometry from the link.
-      _connectionChanged(device);
-      return;
-    }
+    // BLE changes already arrive from this record's connection listener.
+    // An unpaired address or BLE-only tile has no LAN work to report.
+    if (lan == null) return;
     final release = await _refreshGate.acquire();
     try {
       if (device._removed || device._uploading) return;
@@ -1369,7 +1444,7 @@ class MirrorDevices extends ChangeNotifier {
       }
       if (device._removed || !identical(device._lan, lan)) return;
       _markLanSuccess(device);
-      await _applyStatus(device, status);
+      _applyStatus(device, status);
       if (device._removed || !identical(device._lan, lan)) return;
       if (!includeFrame || !device.supportsDisplay) return;
       try {
@@ -1394,15 +1469,9 @@ class MirrorDevices extends ChangeNotifier {
   /// belonged to the old one.
   MirrorLan? _lanFor(MirrorDevice device) {
     final endpoint = device.endpoint;
-    if (endpoint == null) return null;
-    if (device._lan == null || device._lanEndpoint != endpoint) {
-      device._lan = _lanFactory(endpoint);
-      device._lanEndpoint = endpoint;
-      device._lanGeneration++;
-      device._verifiedLanGeneration = null;
-      device._frameFresh = false;
-    }
-    return device._lan;
+    final id = device.id;
+    if (endpoint == null || id == null || device._forgetting != null) return null;
+    return device._lan ??= _lanFactory(endpoint, id);
   }
 
   /// A successful HTTP response is what proves the LAN path works. The
@@ -1420,13 +1489,9 @@ class MirrorDevices extends ChangeNotifier {
     device._touch();
   }
 
-  /// Folds a `/api/status` body into the record: the name first (an identity
-  /// match folds this record into an older one, and only what is on the record
-  /// when that happens travels with it), then the identity, the display and
-  /// the geometry.
-  Future<void> _applyStatus(MirrorDevice device, MirrorStatus status) async {
-    var structural = false;
-    if (device._id != null && status.id != device._id) {
+  /// Only metadata authenticated for the selected owner belongs on this tile.
+  void _applyStatus(MirrorDevice device, MirrorStatus status, {bool structural = false}) {
+    if (device._id == null || status.id != device._id) {
       _invalidateEndpoint(
           device, 'That address no longer confirms this mirror’s identity.');
       return;
@@ -1435,13 +1500,6 @@ class MirrorDevices extends ChangeNotifier {
 
     if (status.name != null && status.name != device._name) {
       device._name = status.name!;
-      structural = true;
-    }
-
-    final id = status.id;
-    if (id != null && device._id == null) {
-      await _adoptIdentity(device, id);
-      if (device._removed) return;
       structural = true;
     }
 
@@ -1476,9 +1534,9 @@ class MirrorDevices extends ChangeNotifier {
   /// device. The record stays (its history and preview are still its own) but
   /// it has no address until discovery finds it again.
   void _invalidateEndpoint(MirrorDevice device, String reason) {
+    device._lan?.close();
     device._host = null;
     device._lan = null;
-    device._lanEndpoint = null;
     device._lanGeneration++;
     device._verifiedLanGeneration = null;
     device._lanReachable = false;
@@ -1495,18 +1553,23 @@ class MirrorDevices extends ChangeNotifier {
     device._frame = frame;
     device._frameAt = at;
     device._frameFresh = true;
-    final saved = device._savedFrameAt;
-    if (saved == null || at.difference(saved) >= _previewInterval) {
+    final last = device._queuedFrameAt ?? device._savedFrameAt;
+    if (last == null || at.difference(last) >= _previewInterval) {
       unawaited(_saveFrame(device));
     }
     _noteChanged(device);
   }
 
-  /// Pulls geometry, the friendly name and reachability out of the BLE link.
+  /// Pulls geometry and reachability from a verified Bluetooth link.
   void _connectionChanged(MirrorDevice device) {
     if (device._removed) return;
     var structural = false;
     final connection = device._connection;
+    final session = connection.session;
+    if (session == null || (device.id != null && session.ownerId != device.id)) {
+      device._touch();
+      return;
+    }
     final width = connection.panelWidth;
     final height = connection.panelHeight;
     if (width > 0 &&
@@ -1516,12 +1579,7 @@ class MirrorDevices extends ChangeNotifier {
       device._height = height;
       structural = true;
     }
-    final name = connection.deviceName;
-    if (name != null && name.isNotEmpty && name != device._name) {
-      device._name = name;
-      structural = true;
-    }
-    if (connection.session != null) device._lastSeen = _now();
+    device._lastSeen = _now();
     _noteChanged(device, structural: structural);
   }
 
@@ -1554,13 +1612,13 @@ class MirrorDevices extends ChangeNotifier {
   Future<void> _adoptIdentity(MirrorDevice device, String id) async {
     if (device._id == id) return;
     final twin = deviceForId(id);
+    device._id = id; // comes only from the physically authenticated BLE session
     if (twin != null && twin.key != device.key) {
       final keep = _preferred(twin, device);
       final drop = identical(keep, twin) ? device : twin;
       await _merge(keep, drop);
       return;
     }
-    device._id = id;
   }
 
   /// Which record survives a merge: the one an open route is bound to, else
@@ -1580,19 +1638,9 @@ class MirrorDevices extends ChangeNotifier {
     if (identical(keep, drop) || drop._removed) return;
     keep._id ??= drop._id;
     keep._bleId ??= drop._bleId;
-    if (keep._host == null && drop._host != null) {
-      keep._host = drop._host;
-      keep._port = drop._port;
-      keep._lanGeneration++;
-      keep._verifiedLanGeneration = null;
-    } else if (!keep._lanReachable &&
-        drop._lanReachable &&
-        drop._host != null) {
-      // The address we just reached is the one that answered.
-      keep._host = drop._host;
-      keep._port = drop._port;
-      keep._lanGeneration++;
-      keep._verifiedLanGeneration = null;
+    final host = drop._host;
+    if (host != null && (keep._host == null || (!keep._lanReachable && drop._lanReachable))) {
+      _setEndpoint(keep, host, drop._port);
     }
     if (keep._name.isEmpty) keep._name = drop._name;
     if (keep._width <= 0 && drop._width > 0) {
@@ -1625,6 +1673,8 @@ class MirrorDevices extends ChangeNotifier {
 
     _devices.remove(drop);
     drop._removed = true;
+    drop._lan?.close();
+    drop._candidateLan?.close();
     drop._mergedInto = keep;
     drop._stopListening();
     final wasLive = drop._connection.session != null;
@@ -1636,8 +1686,7 @@ class MirrorDevices extends ChangeNotifier {
     drop._connection.dispose();
     drop.dispose();
     try {
-      final file = await _previewFile(drop.key);
-      if (file.existsSync()) await file.delete();
+      await _deletePreview(drop);
     } catch (_) {
       // Preview cache only.
     }
@@ -1687,7 +1736,7 @@ class MirrorDevices extends ChangeNotifier {
           'The device address changed; refresh before retrying.');
     }
     _markLanSuccess(device);
-    await _applyStatus(device, status);
+    _applyStatus(device, status);
     _require(device);
     if (device._host == null) {
       // _applyStatus dropped the endpoint: it answers as other hardware now.
@@ -1704,20 +1753,20 @@ class MirrorDevices extends ChangeNotifier {
   Future<void> _verifyBleIdentity(
       MirrorDevice device, BleSession session) async {
     if (identical(device._verifiedSession, session)) return;
-    final info = await session.getDeviceInfo();
+    final ownerId = session.ownerId;
     _require(device);
     if (!identical(device._connection.session, session)) {
       throw MirrorRegistryException(
           'The Bluetooth connection changed; reconnect before retrying.');
     }
-    if (device._id != null && info?.id != device._id) {
+    if (device._id != null && ownerId != device._id) {
       await device._connection.disconnect();
       throw MirrorRegistryException(
         'Bluetooth is connected to a different mirror.',
       );
     }
-    if (info != null && device._id == null) {
-      await _adoptIdentity(device, info.id);
+    if (device._id == null) {
+      await _adoptIdentity(device, ownerId);
       _require(device);
     }
     device._verifiedSession = session;
@@ -1750,7 +1799,8 @@ class MirrorDevices extends ChangeNotifier {
   /// Pairs a scanned mirror with a record that has no Bluetooth alias yet,
   /// after confirming they are the same hardware. A different firmware ID is
   /// refused and disconnected before any mutation reaches it.
-  Future<void> attachBle(MirrorDevice device, BleScanEntry entry) async {
+  Future<void> attachBle(MirrorDevice device, BleScanEntry entry,
+      {OwnerCheckPrompt? verifyOwner}) async {
     _require(device);
     final remoteId = entry.device.remoteId.str;
     final owner = deviceForBleId(remoteId);
@@ -1761,25 +1811,33 @@ class MirrorDevices extends ChangeNotifier {
     }
     final connection = _connectionFactory(
       deviceId: remoteId,
-      deviceName: entry.name.isEmpty ? device._name : entry.name,
+      deviceName: device._name,
       panelWidth: device._width,
       panelHeight: device._height,
     );
     MirrorDeviceInfo? info;
+    late final String ownerId;
     try {
       await connection.connectDevice(
         id: remoteId,
-        name: entry.name.isEmpty ? device._name : entry.name,
+        name: device._name,
         timeout: _bleConnectTimeout,
+        expectedOwnerId: device.id,
+        verifyOwner: verifyOwner,
       );
-      info = await connection.session?.getDeviceInfo();
+      final session = connection.session;
+      if (session == null) {
+        throw MirrorRegistryException(connection.error ?? 'Could not verify the Bluetooth owner.');
+      }
+      ownerId = session.ownerId;
+      info = await session.getDeviceInfo();
     } catch (e) {
       await _closeQuietly(connection);
       device._error = _message(e);
       device._touch();
       throw _wrapped(e);
     }
-    if (info == null || (device._id != null && info.id != device._id)) {
+    if (info == null || info.id != ownerId || (device.id != null && ownerId != device.id)) {
       await _closeQuietly(connection);
       device._error = info == null
           ? 'Update firmware before pairing: this mirror’s identity could not be confirmed.'
@@ -1792,24 +1850,26 @@ class MirrorDevices extends ChangeNotifier {
     await _closeQuietly(connection);
     _require(device);
     device._bleId = remoteId;
-    if (device._id == null) await _adoptIdentity(device, info.id);
+    final newIdentity = device._id == null;
+    if (newIdentity) await _adoptIdentity(device, ownerId);
     if (device._removed) return;
     _applyInfo(device, info);
-    // The scan read the mirror's own advertised name; a record that has none
-    // takes it, so a mirror added over Bluetooth is named without waiting for
-    // a Wi-Fi link it may never have.
-    if (device._name.isEmpty) device._name = entry.name.trim();
     device._error = null;
     await _persist();
     _noteChanged(device, structural: true);
     // The record's own link, now addressing the confirmed remote id.
-    await _serializeHandover(() => _connectDevice(device));
+    await _serializeHandover(() => _connectDevice(device, refreshName: newIdentity));
   }
 
   /// Opens this record's own BLE link and confirms its identity. Returns the
   /// surviving record: an identity match can merge the candidate into the
   /// record that already knew the hardware.
-  Future<MirrorDevice?> _connectDevice(MirrorDevice device) async {
+  Future<MirrorDevice?> _connectDevice(
+    MirrorDevice device, {
+    OwnerCheckPrompt? verifyOwner,
+    bool refreshName = false,
+  }) async {
+    if (device._removed || device._forgetting != null) return null;
     final bleId = device._bleId;
     if (bleId == null) return null;
     final attempt = ++device._bleAttempt;
@@ -1818,6 +1878,8 @@ class MirrorDevices extends ChangeNotifier {
         id: bleId,
         name: device._name,
         timeout: _bleConnectTimeout,
+        expectedOwnerId: device.id,
+        verifyOwner: verifyOwner,
       );
     } catch (e) {
       if (attempt != device._bleAttempt || device._removed) return null;
@@ -1828,7 +1890,7 @@ class MirrorDevices extends ChangeNotifier {
     if (attempt != device._bleAttempt || device._removed) return null;
     final session = device._connection.session;
     if (session == null) {
-      device._error = 'The mirror did not answer over Bluetooth.';
+      device._error = device._connection.error ?? 'The mirror did not answer over Bluetooth.';
       device._touch();
       return null;
     }
@@ -1839,28 +1901,40 @@ class MirrorDevices extends ChangeNotifier {
       info = null; // firmware that predates the command, or a dropped link
     }
     if (attempt != device._bleAttempt || device._removed) return null;
-    if (device._id != null && info?.id != device._id) {
+    final ownerId = session.ownerId;
+    if ((device.id != null && ownerId != device.id) || (info != null && info.id != ownerId)) {
       await device._connection.disconnect();
       device._error = 'That Bluetooth device is a different mirror.';
       device._touch();
       return null;
     }
-    if (info != null) {
-      device._verifiedSession = session;
-      if (device._id == null) {
-        await _adoptIdentity(device, info.id);
-        if (device._removed) return device._mergedInto ?? deviceForId(info.id);
-      }
-      _applyInfo(device, info);
+    final newIdentity = device._id == null;
+    final publishing = identical(_pairingCandidate, device);
+    if (publishing) {
+      _pairingCandidate = null;
+      _devices.add(device);
+      device._startListening();
     }
-    // The `device` reply carries identity and display only — the firmware
-    // keeps the friendly name in `config` to stay inside its status buffer —
-    // so a record that still has no name asks for it. Otherwise a mirror
-    // reached only over Bluetooth could never be listed as anything but
-    // unnamed.
-    if (device._name.isEmpty) {
-      device._name = await _nameOverBle(session);
+    device._verifiedSession = session;
+    if (newIdentity) {
+      await _adoptIdentity(device, ownerId);
+      if (device._removed) return device._mergedInto ?? deviceForId(ownerId);
+    }
+    if (publishing) _connectionChanged(device);
+    if (info != null) _applyInfo(device, info);
+    final ip = device._connection.pong?.ip;
+    if (ip != null && ip != '0.0.0.0' &&
+        InternetAddress.tryParse(ip)?.type == InternetAddressType.IPv4 &&
+        (device.host != ip || device.port != mirrorHttpsPort)) {
+      _setEndpoint(device, ip, mirrorHttpsPort);
+    }
+    // A migrated tile's name may have come from an old public advertisement,
+    // and current advertisements expose only the hardware ID. Prefer the
+    // actual friendly name from config on the first verified contact.
+    if (newIdentity || refreshName || device._name.isEmpty || device._name == 'Mirror $ownerId') {
+      final name = await _nameOverBle(session);
       if (attempt != device._bleAttempt || device._removed) return null;
+      if (name.isNotEmpty) device._name = name;
     }
     device._error = null;
     device._lastSeen = _now();
@@ -1993,7 +2067,7 @@ class MirrorDevices extends ChangeNotifier {
       }
       return result;
     } catch (e) {
-      if (!device._removed) device._error = _message(e);
+      _noteFailure(device, e);
       throw _wrapped(e);
     } finally {
       if (device._uploading) {
@@ -2120,9 +2194,10 @@ class MirrorDevices extends ChangeNotifier {
   void _noteFailure(MirrorDevice device, Object error) {
     if (device._removed) return;
     device._error = _message(error);
-    // A transport-level failure means this endpoint is not answering; an HTTP
-    // error means the device answered and refused, so LAN is still up.
-    if (error is MirrorApiException && error.statusCode == null) {
+    // A refused operation can still prove a live link. A refused owner
+    // credential cannot: that endpoint is unavailable to the selected phone.
+    if (error is MirrorApiException &&
+        (error.statusCode == null || error.statusCode == 401 || error.statusCode == 403)) {
       device._lanReachable = false;
     } else if (error is SocketException ||
         error is TimeoutException ||
@@ -2153,8 +2228,17 @@ class MirrorDevices extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    final candidate = _pairingCandidate;
+    if (candidate != null) {
+      _pairingCandidate = null;
+      candidate._removed = true;
+      candidate._connection.dispose();
+      candidate.dispose();
+    }
     for (final device in _devices) {
       device._removed = true;
+      device._lan?.close();
+      device._candidateLan?.close();
       device._stopListening();
       device._connection.dispose();
       device.dispose();
@@ -2205,3 +2289,5 @@ class _RefreshGate {
 /// An address a placeholder name may have been: dotted quad, with the port a
 /// manual add would have kept.
 final RegExp _ipv4Pattern = RegExp(r'^\d{1,3}(\.\d{1,3}){3}(:\d+)?$');
+
+final RegExp _ownerIdPattern = RegExp(r'^[0-9a-f]{12}$');

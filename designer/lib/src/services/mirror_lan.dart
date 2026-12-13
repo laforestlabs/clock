@@ -1,19 +1,21 @@
-// The mirror's LAN API client (dart:io only, no HTTP package).
-//
-// The firmware serves status, layout, WiFi and picture-display endpoints.
-//
-// The layout bytes are the designer's exportJson() output: the exact JSON
-// the preview renders. The display endpoints' payloads are defined in
-// mirror_display.dart, which the BLE transport reads back too. Plain HTTP on
-// a home LAN, no authentication, which is the same trust model as the mirror
-// itself.
+// The mirror's local API. A name, an address and even a successful earlier
+// request are not authorization. Each exchange opens a fresh TLS connection
+// pinned to the certificate enrolled for the selected mirror over Bluetooth.
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode, visibleForTesting;
+
 import 'mirror_display.dart';
+import 'mirror_owner.dart';
+
+const int mirrorHttpsPort = 443;
+
+typedef OwnerReader = Future<MirrorOwner?> Function(String id);
 
 /// The parsed /api/status body.
 class MirrorStatus {
@@ -56,9 +58,8 @@ class MirrorStatus {
   final int height;
   final int brightness;
 
-  /// The firmware identity (12 lowercase hex MAC digits), null on firmware
-  /// that predates it. Reported identically over BLE; it is what makes two
-  /// records the same physical device.
+  /// The firmware's reported hardware ID. A successful secure status must
+  /// agree with the owner ID selected before this request.
   final String? id;
 
   /// The owner's friendly name, null on older firmware.
@@ -109,8 +110,8 @@ class MirrorStatus {
   }
 }
 
-/// Result of a layout push: the firmware's 200 carries parser warnings, the
-/// 400 carries a single error message.
+/// A successful layout push carries parser warnings. A rejected layout gets a
+/// local error description, never a copy of the peer's response body.
 typedef PutLayoutResult = ({bool ok, List<String> diag, String? error});
 
 /// Thrown when the device answers with an error status or an unreadable
@@ -126,9 +127,25 @@ class MirrorApiException implements Exception {
 }
 
 class MirrorLan {
-  MirrorLan(this.ip);
+  MirrorLan(this.ip, {required String? ownerId, OwnerReader readOwner = OwnerStore.read})
+      : _ownerId = ownerId,
+        _readOwner = readOwner,
+        _port = mirrorHttpsPort;
+
+  /// Same TLS exchange, using an unprivileged, kernel-assigned loopback port.
+  @visibleForTesting
+  MirrorLan.loopback(int port, {required String? ownerId, required OwnerReader readOwner})
+      : ip = '127.0.0.1:$port',
+        _port = port,
+        _ownerId = ownerId,
+        _readOwner = readOwner;
 
   final String ip;
+  final String? _ownerId;
+  final OwnerReader _readOwner;
+  final int _port;
+  final Set<HttpClient> _clients = {};
+  bool _closed = false;
 
   static const Duration _timeout = Duration(seconds: 8);
   // Picture uploads include a SPIFFS write and a re-read, so allow the whole
@@ -143,48 +160,95 @@ class MirrorLan {
   static const int _frameBodyCap =
       mirrorFrameHeaderSize + mirrorFrameMaxPayloadBytes;
 
-  Uri _uri(String path) => Uri.parse('http://$ip$path');
-
-  /// One HttpClient per call, closed afterwards, so a screen full of devices
-  /// cannot leak sockets while it sits idle.
-  Future<HttpClient> _newClient() async {
-    final client = HttpClient()..connectionTimeout = _timeout;
-    return client;
+  /// Stop outstanding requests as well as ones still awaiting the Keystore.
+  void close() {
+    _closed = true;
+    for (final client in _clients) {
+      client.close(force: true);
+    }
   }
 
-  /// Runs one display exchange on its own client under one [deadline].
-  ///
-  /// The deadline covers the whole request — connect, body, commit, reply —
-  /// rather than each read, and it force-closes the client so a request parked
-  /// in a read cannot outlive it. Every failure is normalised to
-  /// [MirrorApiException]: a socket error, an HTTP error, a timeout and an
-  /// unreadable body all reach the device screen as one type, and a rejection
-  /// keeps the firmware's status code (409 `picture missing` is actionable,
-  /// a bare failure is not).
   Future<T> _request<T>(
     String what,
-    Duration deadline,
-    Future<T> Function(HttpClient client) run,
-  ) async {
-    final client = await _newClient();
+    String method,
+    String path,
+    Future<T> Function(HttpClientResponse) decode, {
+    void Function(HttpClientRequest)? writeBody,
+    Duration deadline = _timeout,
+  }) async {
+    final id = _ownerId;
+    if (id == null || _closed) {
+      throw MirrorApiException('Pair this mirror over Bluetooth before using Wi-Fi.');
+    }
+    final MirrorOwner owner;
     try {
-      return await run(client).timeout(deadline, onTimeout: () {
-        client.close(force: true);
-        throw TimeoutException(what);
-      });
-    } on MirrorApiException {
-      rethrow;
-    } on TimeoutException {
-      throw MirrorApiException(
-          '$what: the mirror did not answer within ${deadline.inSeconds}s');
-    } on SocketException catch (e) {
-      throw MirrorApiException('could not reach $ip: ${e.message}');
-    } on HttpException catch (e) {
-      throw MirrorApiException('$what: ${e.message}');
+      final record = await _readOwner(id);
+      if (record == null || record.id != id || _closed) {
+        throw MirrorApiException('Pair this mirror over Bluetooth before using Wi-Fi.');
+      }
+      owner = record;
+    } on OwnerAccessException {
+      throw MirrorApiException('Could not access the saved owner credentials.');
+    }
+    final Uri uri;
+    try {
+      uri = Uri.https(ip, path);
+      if (uri.host.isEmpty || uri.userInfo.isNotEmpty || uri.port != _port) {
+        throw const FormatException();
+      }
     } on FormatException {
-      throw MirrorApiException(
-          '$what: the mirror answered with unreadable data');
+      throw MirrorApiException('Enter the mirror’s HTTPS address (port 443).');
+    }
+
+    // No system roots, proxies, pooled connections or redirects. Even if
+    // a platform trusted a certificate without invoking the callback, do not
+    // write HTTP headers or data. openUrl completes after the TLS handshake;
+    // dart:io starts sending only when a request is written or closed.
+    var pinned = false;
+    final client = HttpClient(context: SecurityContext(withTrustedRoots: false))
+      ..findProxy = ((_) => 'DIRECT')
+      ..connectionTimeout = deadline
+      ..badCertificateCallback = (cert, host, port) {
+        return pinned = host == uri.host &&
+            port == uri.port &&
+            sha256.convert(cert.der).toString() == owner.pin;
+      };
+    _clients.add(client);
+    Future<T> exchange() async {
+      // The non-release SDK's HTTP profiler records full headers and bodies.
+      // Don't hand it a bearer or a picture, even when DevTools requests one.
+      if (!kReleaseMode && HttpClient.enableTimelineLogging) {
+        throw MirrorApiException('Turn off HTTP timeline logging before using this mirror over Wi-Fi.');
+      }
+      final req = await client.openUrl(method, uri);
+      if (!pinned || _closed) {
+        throw MirrorApiException('Could not verify this mirror’s certificate.');
+      }
+      req.followRedirects = false;
+      req.persistentConnection = false;
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${owner.token}');
+      writeBody?.call(req);
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) throw _rejection(what, resp.statusCode);
+      return decode(resp);
+    }
+
+    try {
+      return await exchange().timeout(deadline);
+    } on TimeoutException {
+      throw MirrorApiException('$what: the mirror did not answer in time.');
+    } on TlsException {
+      throw MirrorApiException('Could not verify the secure connection to this mirror.');
+    } on SocketException {
+      throw MirrorApiException('$what: could not reach the mirror over Wi-Fi.');
+    } on HttpException {
+      throw MirrorApiException('$what: the secure request did not complete.');
+    } on FormatException {
+      throw MirrorApiException('$what: the mirror answered with unreadable data.');
+    } on TypeError {
+      throw MirrorApiException('$what: the mirror answered with an unexpected document.');
     } finally {
+      _clients.remove(client);
       client.close(force: true);
     }
   }
@@ -227,130 +291,80 @@ class MirrorLan {
     return decoded;
   }
 
-  /// Maps a non-200 response to a [MirrorApiException], keeping the status
-  /// code and, when the firmware sent one, its own reason text from
-  /// `{"ok":false,"error":"..."}`.
-  static MirrorApiException _rejection(
-    String what,
-    int status,
-    Uint8List body,
-  ) {
-    String? reason;
-    try {
-      final decoded = jsonDecode(utf8.decode(body));
-      if (decoded is Map && decoded['error'] is String) {
-        reason = decoded['error'] as String;
-      }
-    } on FormatException {
-      // Not a JSON rejection body; fall back to its raw text.
-    }
-    final text = (reason ?? utf8.decode(body, allowMalformed: true)).trim();
-    return MirrorApiException(
-      '$what: HTTP $status${text.isEmpty ? '' : ' $text'}',
-      statusCode: status,
-    );
+  // Only the code and operation are safe to report. An error page or reason
+  // phrase can contain a submitted layout, key, or other private device data.
+  static MirrorApiException _rejection(String what, int status) {
+    final reason = switch ((what, status)) {
+      (_, 401) || (_, 403) => 'owner access denied; reconnect over Bluetooth',
+      ('frame', 503) => 'snapshot unavailable',
+      ('mode', 409) => 'picture missing',
+      ('picture', 409) => 'panel dimensions changed',
+      _ => 'request refused',
+    };
+    return MirrorApiException('$what: HTTP $status ($reason)', statusCode: status);
   }
 
-  /// Whether a TCP connection to the mirror's HTTP port can be opened right
-  /// now. The Bluetooth link and the WiFi path are independent: a phone can
-  /// hold a BLE session to a mirror it cannot reach at its LAN address, which
-  /// a VPN that routes local traffic into its tunnel does, and so does a phone
-  /// on another network. Anything that sends a body over WiFi asks this first,
-  /// so the failure is named instead of surfacing as a socket timeout.
-  Future<bool> reachable(
-      {Duration timeout = const Duration(seconds: 4)}) async {
-    final uri = _uri('/');
+  /// A TCP listener alone says nothing about which mirror is at this address.
+  Future<bool> reachable({Duration timeout = const Duration(seconds: 4)}) async {
     try {
-      final socket = await Socket.connect(uri.host, uri.port, timeout: timeout);
-      socket.destroy();
+      await _status(timeout);
       return true;
-    } on SocketException {
-      return false;
-    } on TimeoutException {
+    } on MirrorApiException {
       return false;
     }
   }
 
-  Future<MirrorStatus> status() async {
-    final client = await _newClient();
-    try {
-      final req = await client.getUrl(_uri('/api/status')).timeout(_timeout);
-      final resp = await req.close().timeout(_timeout);
-      final body = await resp.transform(utf8.decoder).join().timeout(_timeout);
-      if (resp.statusCode != 200) {
-        throw MirrorApiException(
-          'status: HTTP ${resp.statusCode} $body',
-          statusCode: resp.statusCode,
-        );
-      }
-      return MirrorStatus.fromJson(jsonDecode(body) as Map<String, dynamic>);
-    } on SocketException catch (e) {
-      throw MirrorApiException('could not reach $ip: ${e.message}');
-    } on FormatException {
-      throw MirrorApiException(
-          'status: the mirror answered with unreadable JSON');
-    } finally {
-      client.close(force: true);
-    }
-  }
+  Future<MirrorStatus> status() => _status(_timeout);
 
-  Future<String> getLayout() async {
-    final client = await _newClient();
-    try {
-      final req = await client.getUrl(_uri('/api/layout')).timeout(_timeout);
-      final resp = await req.close().timeout(_timeout);
-      final body = await resp.transform(utf8.decoder).join().timeout(_timeout);
-      if (resp.statusCode != 200) {
-        throw MirrorApiException(
-          'layout: HTTP ${resp.statusCode} $body',
-          statusCode: resp.statusCode,
-        );
-      }
-      return body;
-    } on SocketException catch (e) {
-      throw MirrorApiException('could not reach $ip: ${e.message}');
-    } finally {
-      client.close(force: true);
-    }
+  Future<MirrorStatus> _status(Duration timeout) =>
+      _request('status', 'GET', '/api/status', (resp) async {
+        final body = await _readBounded(resp, _resultJsonCap, 'status');
+        final status = MirrorStatus.fromJson(_jsonObject('status', body));
+        if (status.id != _ownerId) {
+          throw MirrorApiException('The status does not identify the paired mirror.');
+        }
+        return status;
+      }, deadline: timeout);
+
+  Future<String> getLayout() =>
+      _request('layout', 'GET', '/api/layout', (resp) async =>
+          utf8.decode(await _readBounded(resp, 32768, 'layout')));
+
+  // ESP-IDF does not de-chunk a request. Declare the exact *byte* count.
+  static void _jsonBody(HttpClientRequest req, String json) {
+    final bytes = utf8.encode(json);
+    req.headers.contentType = ContentType.json;
+    req.contentLength = bytes.length;
+    req.add(bytes);
   }
 
   Future<PutLayoutResult> putLayout(String json) async {
-    final client = await _newClient();
     try {
-      final req = await client.putUrl(_uri('/api/layout')).timeout(_timeout);
-      req.headers.contentType = ContentType('application', 'json');
-      // The length has to be declared. Without it dart:io frames the body with
-      // Transfer-Encoding: chunked, and ESP-IDF's httpd does not de-chunk
-      // requests: it reports content_len 0 and the mirror answers 400 "empty
-      // body", which reads here as unreadable JSON. A Dart HttpServer
-      // de-chunks transparently, so a loopback test cannot catch this — see
-      // the raw-socket case in the tests.
-      final bytes = utf8.encode(json);
-      req.contentLength = bytes.length;
-      req.add(bytes);
-      final resp = await req.close().timeout(_timeout);
-      final body = await resp.transform(utf8.decoder).join().timeout(_timeout);
+      return await _request<PutLayoutResult>('layout', 'PUT', '/api/layout', (resp) async {
+        final body = await _readBounded(resp, _resultJsonCap, 'layout');
+        final result = _jsonObject('layout', body);
+        if (result['ok'] != true) {
+          throw MirrorApiException('The mirror did not confirm the layout.');
+        }
+        final warnings = result['diag'] ?? const <String>[];
+        if (warnings is! List || warnings.any((w) => w is! String)) {
+          throw MirrorApiException('layout: the mirror returned invalid diagnostics.');
+        }
+        return (ok: true, diag: warnings.cast<String>(), error: null);
+      }, writeBody: (req) => _jsonBody(req, json));
+    } on MirrorApiException catch (e) {
+      if (e.statusCode != HttpStatus.badRequest) rethrow;
+      return (ok: false, diag: const <String>[], error: e.message);
+    }
+  }
 
-      final decoded = (jsonDecode(body) as Map<String, dynamic>?) ?? const {};
-      final ok = resp.statusCode == 200;
-      if (ok) {
-        final diag = (decoded['diag'] as List<dynamic>? ?? const [])
-            .map((d) => d.toString())
-            .toList();
-        return (ok: true, diag: diag, error: null) as PutLayoutResult;
-      }
-      return (
-        ok: false,
-        diag: const <String>[],
-        error: decoded['error'] as String? ?? 'HTTP ${resp.statusCode}',
-      ) as PutLayoutResult;
-    } on SocketException catch (e) {
-      throw MirrorApiException('could not reach $ip: ${e.message}');
-    } on FormatException {
-      throw MirrorApiException(
-          'layout: the mirror answered with unreadable JSON');
-    } finally {
-      client.close(force: true);
+  static Future<DisplayResult> _displayResult(HttpClientResponse resp, String what) async {
+    final body = await _readBounded(resp, _resultJsonCap, what);
+    final json = _jsonObject(what, body);
+    try {
+      return DisplayResult.fromJson(json);
+    } on MirrorApiException {
+      throw MirrorApiException('$what: the mirror reported an invalid display result.');
     }
   }
 
@@ -361,13 +375,8 @@ class MirrorLan {
   /// arrive. The body is bounded to one frame and decoded strictly; a 503 means
   /// this poll found no frame (the render task is busy or the snapshot is
   /// unavailable), which the caller treats as "keep the last preview".
-  Future<MirrorFrame> frame() => _request('frame', _timeout, (client) async {
-        final req = await client.getUrl(_uri('/api/frame'));
-        final resp = await req.close();
+  Future<MirrorFrame> frame() => _request('frame', 'GET', '/api/frame', (resp) async {
         final body = await _readBounded(resp, _frameBodyCap, 'frame');
-        if (resp.statusCode != 200) {
-          throw _rejection('frame', resp.statusCode, body);
-        }
         return decodeMirrorFrame(body);
       });
 
@@ -384,21 +393,8 @@ class MirrorLan {
       throw MirrorApiException(
           'mode: games are started over Bluetooth, not saved as a display');
     }
-    return _request('mode', _timeout, (client) async {
-      final req = await client.putUrl(_uri('/api/mode'));
-      req.headers.contentType = ContentType('application', 'json');
-      // Declared, not chunked: ESP-IDF's httpd does not de-chunk request
-      // bodies. See putLayout for the raw-peer test that pins this.
-      final bytes = utf8.encode('{"mode":"${displayModeName(mode)}"}');
-      req.contentLength = bytes.length;
-      req.add(bytes);
-      final resp = await req.close();
-      final body = await _readBounded(resp, _resultJsonCap, 'mode');
-      if (resp.statusCode != 200) {
-        throw _rejection('mode', resp.statusCode, body);
-      }
-      return DisplayResult.fromJson(_jsonObject('mode', body));
-    });
+    return _request('mode', 'PUT', '/api/mode', (resp) => _displayResult(resp, 'mode'),
+        writeBody: (req) => _jsonBody(req, '{"mode":"${displayModeName(mode)}"}'));
   }
 
   /// POST /api/image: replace the mirror's one picture with [rgb] and make it
@@ -432,8 +428,8 @@ class MirrorLan {
           'picture: expected $expected bytes for ${width}x$height, '
           'got ${rgb.length}');
     }
-    return _request('picture', _uploadTimeout, (client) async {
-      final req = await client.postUrl(_uri('/api/image'));
+    return _request('picture', 'POST', '/api/image', (resp) => _displayResult(resp, 'picture'),
+        deadline: _uploadTimeout, writeBody: (req) {
       req.headers.contentType = ContentType('application', 'octet-stream');
       req.headers.set('X-Mirror-Width', '$width');
       req.headers.set('X-Mirror-Height', '$height');
@@ -441,12 +437,6 @@ class MirrorLan {
       // reading a byte, and httpd ignores a chunked body entirely.
       req.contentLength = rgb.length;
       req.add(rgb);
-      final resp = await req.close();
-      final body = await _readBounded(resp, _resultJsonCap, 'picture');
-      if (resp.statusCode != 200) {
-        throw _rejection('picture', resp.statusCode, body);
-      }
-      return DisplayResult.fromJson(_jsonObject('picture', body));
     });
   }
 }

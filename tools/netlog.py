@@ -2,12 +2,11 @@
 """Decode the mirror's nonvolatile network/error log (netlog.bin).
 
 Usage:
-    tools/netlog.py http://smart-mirror-<id>.local/api/log   # fetch from a mirror
-    tools/netlog.py http://<host>/api/log                    # fetch from a named host
-    tools/netlog.py netlog.bin                               # decode a local file
+    tools/netlog.py --device <Bluetooth-address>  # physically enrolled workstation
+    tools/netlog.py netlog.bin                    # offline file
 
-Every mirror advertises its own hostname, smart-mirror-<12 hex MAC digits>, so
-there is no single default host to fall back on: name the device (or its IP).
+For a live log, hold BOOT for 3 seconds, release, and read CHECK from the panel.
+The tool verifies the certificate on the paired mirror before sending its bearer.
 
 The firmware keeps a fixed-size ring of 8-byte entries plus a 16-byte header.
 Entries carry uptime_s; absolute time is boot_epoch + uptime_s once the clock
@@ -15,7 +14,12 @@ has synced (boot_epoch becomes non-zero).
 """
 import struct
 import sys
-import urllib.request
+import asyncio
+
+if __package__:
+    from .owner_link import confirm_panel, read_netlog
+else:
+    from owner_link import confirm_panel, read_netlog
 
 HEADER = struct.Struct("<4sBBHII")   # magic, version, reserved, head, count, boot_epoch
 ENTRY = struct.Struct("<IBbBB")      # uptime_s, event, rssi, detail, reserved
@@ -75,12 +79,11 @@ WIFI_REASON = {
 }
 
 
-def read_bytes(src):
-    if src.startswith("http://") or src.startswith("https://"):
-        with urllib.request.urlopen(src, timeout=10) as r:
-            return r.read()
-    with open(src, "rb") as f:
-        return f.read()
+async def fetch(address):
+    from bleak import BleakClient
+    async with BleakClient(address) as client:
+        material = await confirm_panel(client)
+        return await asyncio.to_thread(read_netlog, material)
 
 
 def fmt_ts(uptime, boot_epoch):
@@ -108,10 +111,16 @@ def detail_str(evt, detail, rssi):
 
 
 def main(argv):
-    if len(argv) < 2:
+    if len(argv) == 3 and argv[1] == '--device':
+        try:
+            data = asyncio.run(fetch(argv[2]))
+        except Exception as err:
+            sys.exit(f'Paired log read failed ({type(err).__name__}).')
+    elif len(argv) == 2 and '://' not in argv[1]:
+        with open(argv[1], 'rb') as f:
+            data = f.read()
+    else:
         sys.exit(__doc__)
-    src = argv[1]
-    data = read_bytes(src)
 
     if len(data) < HEADER.size:
         sys.exit(f"short file: {len(data)} bytes")

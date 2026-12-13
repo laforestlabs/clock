@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:mirror_core_ffi/mirror_core_ffi.dart';
 import 'package:mirror_designer/src/controller.dart';
 import 'package:mirror_designer/src/engine/engine.dart';
@@ -14,9 +13,6 @@ import 'package:mirror_designer/src/services/mirror_ble_status.dart';
 import 'package:mirror_designer/src/services/mirror_connection.dart';
 import 'package:mirror_designer/src/services/tilt_sensor.dart';
 import 'package:mirror_designer/src/ui/game_screen.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-class _Characteristic extends Fake implements BluetoothCharacteristic {}
 
 /// The controls a game declares when it is steered by the pads only.
 const List<MirrorControl> _buttonsOnly = <MirrorControl>[
@@ -38,13 +34,12 @@ const List<MirrorControl> _withTilt = <MirrorControl>[
   MirrorControl('TiltY', MirrorControlType.axis),
 ];
 
-/// The controls Invaders declares when the phone's tilt steers it: the cannon's
-/// two directions, Shoot, and the accelerometer axis the tilt drives.
-const List<MirrorControl> _invadersControls = <MirrorControl>[
-  MirrorControl('Left', MirrorControlType.button),
-  MirrorControl('Right', MirrorControlType.button),
+/// The Gallery pads and aim axes, in hardware input order.
+const List<MirrorControl> _galleryControls = <MirrorControl>[
+  ..._buttonsOnly,
   MirrorControl('Shoot', MirrorControlType.button),
   MirrorControl('TiltX', MirrorControlType.axis),
+  MirrorControl('TiltY', MirrorControlType.axis),
 ];
 
 class _Session extends Fake implements BleSession {
@@ -69,10 +64,6 @@ class _Session extends Fake implements BleSession {
   /// round is one `game start <id> 2` on the wire.
   final startCounts = <int>[];
 
-  /// The course each start named, in order. Null is a start that named none,
-  /// which is what a device with no campaign is sent.
-  final startCourses = <int?>[];
-
   final inputs = <List<int>>[];
 
   /// The round the device reports from `game session`, and what it reports
@@ -81,21 +72,13 @@ class _Session extends Fake implements BleSession {
   MirrorSessionInfo? sessionInfo;
   MirrorSessionInfo? joinInfo;
 
-  /// The campaign progress the device reports from `game progress jumpman`:
-  /// which course it is running (0 when idle) and the highest it has unlocked.
-  /// Null - the default - is firmware without the command.
-  MirrorGameProgress? progress;
-
-  /// Why the device refuses to report its progress, as `gameProgress` throws
-  /// it. The firmware's own storage being unavailable reads
-  /// `game error progress storage`.
-  Object? progressFailure;
+  Completer<MirrorSessionInfo?>? pendingSession;
 
   /// The controls a join comes back with.
   MirrorGame joinResult = const MirrorGame('rally', _buttonsOnly);
 
   @override
-  BluetoothCharacteristic get gameIn => _Characteristic();
+  bool get supportsGameInput => true;
   @override
   Stream<String> get statusLines => statuses.stream;
   @override
@@ -105,17 +88,10 @@ class _Session extends Fake implements BleSession {
   }
 
   @override
-  Future<MirrorGame> startGame(String id, {int players = 1, int? course}) {
+  Future<MirrorGame> startGame(String id, {int players = 1}) {
     started.add(id);
     startCounts.add(players);
-    startCourses.add(course);
     return start.future;
-  }
-
-  @override
-  Future<MirrorGameProgress?> gameProgress() async {
-    if (progressFailure != null) throw progressFailure!;
-    return progress;
   }
 
   @override
@@ -126,8 +102,8 @@ class _Session extends Fake implements BleSession {
   }
 
   @override
-  Future<MirrorSessionInfo?> gameSession() async =>
-      joins > 0 ? joinInfo : sessionInfo;
+  Future<MirrorSessionInfo?> gameSession() =>
+      pendingSession?.future ?? Future.value(joins > 0 ? joinInfo : sessionInfo);
 
   @override
   Future<void> stopGame() async {
@@ -190,14 +166,6 @@ class _Connection extends MirrorConnection {
   }
 }
 
-/// Whether the campaign picker offers [course] to start: a course the device
-/// has not unlocked is drawn disabled, which is what "locked" means here.
-bool _courseOffered(WidgetTester tester, int course) =>
-    tester
-        .widget<ChoiceChip>(find.byKey(ValueKey<String>('course-$course')))
-        .onSelected !=
-    null;
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const sensorChannel = 'dev.fluttercommunity.plus/sensors/accelerometer';
@@ -208,9 +176,6 @@ void main() {
     // These tests stand in for a phone: the probe asks the platform whether
     // the plugin can exist before it subscribes, and the host is not one.
     TiltSensor.debugPlatformSupported = true;
-    // The screen also reads this phone's own campaign progress as it opens.
-    // None of these tests is about that store, so it is a fresh install.
-    SharedPreferences.setMockInitialValues(<String, Object>{});
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(sensorMethods, (_) async => null);
@@ -292,14 +257,17 @@ void main() {
     bool simplified = false,
     bool requireDevice = false,
     bool startDisconnected = false,
+    bool withoutRenderer = false,
   }) async {
     tester.view.physicalSize = surface;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final c = DesignerController(MirrorEngine.open());
-    await tester.runAsync(() => c.loadJson(
-        '{"canvas":{"width":64,"height":32},"background":"#000000","widgets":[]}'));
+    final c = withoutRenderer ? null : DesignerController(MirrorEngine.open());
+    if (c != null) {
+      await tester.runAsync(() => c.loadJson(
+          '{"canvas":{"width":64,"height":32},"background":"#000000","widgets":[]}'));
+    }
     final session = _Session();
     configure?.call(session);
     final connection = _Connection(startDisconnected ? null : session);
@@ -314,7 +282,7 @@ void main() {
     await tester.pump();
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
-      c.dispose();
+      c?.dispose();
       connection.dispose();
       await session.statuses.close();
     });
@@ -325,7 +293,7 @@ void main() {
       (tester) async {
     final (_, connection) =
         await boot(tester, configure: (s) => s.catalogue = []);
-    expect(find.text('No games on this mirror'), findsOneWidget);
+    expect(find.textContaining('No compatible games'), findsOneWidget);
     expect(connection.session, isNotNull);
     expect(find.text('Start Game'), findsNothing);
   });
@@ -335,7 +303,7 @@ void main() {
     final (_, connection) =
         await boot(tester, configure: (s) => s.catalogue = null);
     expect(connection.session, isNotNull);
-    expect(find.text('No games on this mirror'), findsNothing);
+    expect(find.textContaining('No compatible games'), findsNothing);
     expect(find.text('Start Game'), findsNothing);
     expect(find.textContaining('firmware'), findsWidgets);
   });
@@ -500,7 +468,7 @@ void main() {
 
   testWidgets('with a gyroscope, a shove is not a tilt', (tester) async {
     final (session, _) =
-        await boot(tester, configure: (s) => s.catalogue = ['tetris']);
+        await boot(tester, configure: (s) => s.catalogue = ['probe']);
     await beginCalibration(tester);
     // A gyro that is reporting and quiet: the phone is held still for neutral.
     for (var i = 0; i < 20; i++) {
@@ -512,7 +480,7 @@ void main() {
       await tester.tap(find.text('Start Game'));
       await tester.pump();
     }
-    expect(session.started, ['tetris']);
+    expect(session.started, ['probe']);
     session.acknowledge(controls: _withTilt);
     await tester.pump();
     await tester.pump();
@@ -552,7 +520,7 @@ void main() {
 
   testWidgets('tilt drives the axes and never the buttons', (tester) async {
     final (session, _) =
-        await boot(tester, configure: (s) => s.catalogue = ['tetris']);
+        await boot(tester, configure: (s) => s.catalogue = ['probe']);
     await beginCalibration(tester);
     for (var i = 0; i < 20; i++) {
       await sample(tester, 0, 0, 9.8);
@@ -626,7 +594,7 @@ void main() {
     await tester.pump();
     expect(session.inputs.any((p) => p[0] == 1), isTrue);
     // A released axis, not a recentred one: zero would be the middle of the
-    // travel and would move the piece under a still phone.
+    // travel and would move the dot under a still phone.
     expect(session.inputs.last.sublist(4), [-32768, -32768]);
   });
 
@@ -678,16 +646,25 @@ void main() {
     await tester.ensureVisible(find.text('Start Game'));
     await tester.tap(find.text('Start Game'));
     await tester.pump();
-    final replacement = _Session()..catalogue = ['tetris'];
+    final replacement = _Session()..catalogue = ['unknown', 'racer'];
     connection.replace(replacement);
     await tester.pump();
     await tester.pump();
     session.acknowledge();
     await tester.pump();
     await tester.pump();
-    expect(find.text('Start Game'), findsOneWidget);
+    expect(find.text('Start Game'), findsNothing,
+        reason: 'the previous selection is no longer advertised');
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
     expect(find.byKey(const ValueKey('control-Up')), findsNothing);
     expect(replacement.started, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('game-tile-racer')));
+    await tester.pump();
+    await tester.tap(find.text('Start Game'));
+    await tester.pump();
+    expect(replacement.started, ['racer'],
+        reason: 'only an explicit new pick can start a replacement game');
     await tester.pumpWidget(const SizedBox.shrink());
     await replacement.statuses.close();
     expect(tester.takeException(), isNull);
@@ -1024,25 +1001,22 @@ void main() {
     addTearDown(tester.view.resetPadding);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final (session, _) = await boot(tester,
-        configure: (s) => s.catalogue = ['tetris'],
+        configure: (s) => s.catalogue = ['gallery'],
         surface: const Size(640, 360));
     final start = find.byKey(const ValueKey<String>('start-game'));
     await tester.ensureVisible(start);
     await tester.tap(start);
     await tester.pump();
-    session.acknowledge();
+    session.acknowledge(controls: _galleryControls);
     await tester.pump();
     await tester.pump();
     final right = find.byKey(const ValueKey<String>('control-Right'));
-    final rotate = find.byKey(const ValueKey<String>('control-Up'));
-    final drop = find.byKey(const ValueKey<String>('control-Down'));
-    for (final action in [rotate, drop]) {
-      final rect = tester.getRect(action);
-      expect(rect.shortestSide, greaterThanOrEqualTo(48));
-      expect(rect.left, greaterThan(tester.getRect(right).right));
-      expect(rect.right, lessThanOrEqualTo(592));
-      expect(rect.bottom, lessThanOrEqualTo(360));
-    }
+    final shoot = find.byKey(const ValueKey<String>('control-Shoot'));
+    final rect = tester.getRect(shoot);
+    expect(rect.shortestSide, greaterThanOrEqualTo(48));
+    expect(rect.left, greaterThan(tester.getRect(right).right));
+    expect(rect.right, lessThanOrEqualTo(592));
+    expect(rect.bottom, lessThanOrEqualTo(360));
     expect(tester.takeException(), isNull);
     await tester.tap(find.byKey(const ValueKey<String>('game-pause')));
     await tester.pump();
@@ -1060,7 +1034,7 @@ void main() {
       await sample(tester, 0, 0, 9.8);
     }
     expect(session.resumes, 0);
-    expect(session.started, ['tetris']);
+    expect(session.started, ['gallery']);
     final manual = find.byKey(const ValueKey<String>('mode-manual'));
     await tester.ensureVisible(manual);
     await tester.tap(manual);
@@ -1070,129 +1044,8 @@ void main() {
     await tester.tap(resume);
     await tester.pump();
     await tester.pump();
-    expect(rotate, findsOneWidget);
-    expect(session.inputs.last, [0, 0, 0, 0]);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-      'mirror Invaders: a second pointer on the surface reaches the firmware as a press',
-      (tester) async {
-    final (session, _) = await boot(tester,
-        configure: (s) => s.catalogue = ['invaders'],
-        surface: const Size(1000, 900));
-    await beginCalibration(tester);
-    for (var i = 0; i < 20; i++) {
-      await sample(tester, 0, 0, 9.8);
-    }
-    if (session.started.isEmpty) {
-      await tester.ensureVisible(find.text('Start Game'));
-      await tester.tap(find.text('Start Game'));
-      await tester.pump();
-    }
-    expect(session.started, ['invaders']);
-    session.acknowledge(controls: _invadersControls);
-    await tester.pump();
-    await tester.pump();
-
-    final surface = find.byKey(const ValueKey<String>('motion-shoot-surface'));
-    expect(surface, findsOneWidget);
-    final Rect body = tester.getRect(surface);
-    final Rect pad =
-        tester.getRect(find.byKey(const ValueKey<String>('control-Shoot')));
-    expect(body.contains(pad.center), isTrue,
-        reason: 'the Shoot pad is inside the surface the whole play area is');
-    final Offset blank = body.topLeft + const Offset(6, 6);
-    expect(body.contains(blank), isTrue);
-
-    // One press on the pad, then a second finger on the play area while the
-    // first still holds it. The wire carries held state only, so that second
-    // press has to arrive as a release followed by a press, or the firmware
-    // would read it as more of the same hold and fire nothing.
-    final int base = session.inputs.length;
-    int sent() => session.inputs.length - base;
-    final TestGesture padFinger = await tester.startGesture(pad.center);
-    await tester.pump();
-    final int atPadDown = sent();
-    await tester.pump(const Duration(milliseconds: 25));
-    final int beforeSurface = sent();
-    final TestGesture surfaceFinger = await tester.startGesture(blank);
-    await tester.pump();
-    final int atSurfaceDown = sent();
-    await tester.pump(const Duration(milliseconds: 25));
-    await padFinger.up();
-    await tester.pump();
-    await surfaceFinger.up();
-    await tester.pump();
-    final List<List<int>> frames = session.inputs.sublist(base);
-
-    expect(frames.length, greaterThanOrEqualTo(4),
-        reason: 'the press, the transient pair and the releases were sent');
-
-    /// Rising edges of button [control] in [window]: a press, however many
-    /// packets carry the level.
-    int rises(List<List<int>> window, int control) {
-      var n = 0;
-      var was = 0;
-      for (final List<int> f in window) {
-        if (f[control] == 1 && was == 0) n++;
-        was = f[control];
-      }
-      return n;
-    }
-
-    expect(rises(frames.sublist(0, atPadDown), 2), 1,
-        reason: 'a single pad press is one Shoot edge, not two');
-    expect(rises(frames, 2), 2, reason: 'two presses are two edges');
-
-    final List<List<int>> secondPress =
-        frames.sublist(beforeSurface, atSurfaceDown);
-    expect(secondPress.map((List<int> f) => f[2]).toList(), <int>[0, 1],
-        reason: 'the second pointer arrives as a release and then a press');
-
-    // And it is only Shoot that moves: the tilt the phone is held at and the
-    // movement buttons are carried through untouched.
-    final List<int> before = frames[beforeSurface - 1];
-    for (final List<int> f in secondPress) {
-      expect(f[0], before[0], reason: 'a transient edge holds no direction');
-      expect(f[1], before[1]);
-      expect(f[3], before[3], reason: 'the tilt value is carried through');
-    }
-
-    // What the firmware's own engine makes of that sequence: the frames in
-    // arrival order, ticked at the gesture boundaries, must fire the same two
-    // bullets local play draws.
-    final GameEngine engine = GameEngine.open(
-      gameId: 'invaders',
-      panelWidth: 64,
-      panelHeight: 32,
-      seed: 1,
-      players: 1,
-    );
-    addTearDown(engine.dispose);
-    var cursor = 0;
-    void feed(int upTo) {
-      for (; cursor < upTo; cursor++) {
-        final List<int> f = frames[cursor];
-        for (var i = 0; i < f.length; i++) {
-          engine.input(playerId: 1, code: i, value: f[i]);
-        }
-      }
-    }
-
-    feed(atPadDown);
-    engine.step(25);
-    feed(atSurfaceDown);
-    engine.step(25);
-    final Uint8List rendered = engine.renderBytes()!;
-    expect(
-        _whitePixels(rendered),
-        unorderedEquals(<Offset>[
-          const Offset(31, 24),
-          const Offset(31, 26),
-        ]),
-        reason: 'the firmware sees two bullets climbing, as local play does');
-
+    expect(shoot.hitTestable(), findsOneWidget);
+    expect(session.inputs.last, [0, 0, 0, 0, 0, -32768, -32768]);
     expect(tester.takeException(), isNull);
   });
 
@@ -1381,7 +1234,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('device-not-connected')),
         findsNothing);
     expect(find.text('Start Game'), findsOneWidget);
-    expect(find.text('No games on this mirror'), findsNothing);
+    expect(find.textContaining('No compatible games'), findsNothing);
   });
 
   testWidgets('stopping a device round returns to its picker, not a local game',
@@ -1622,178 +1475,206 @@ void main() {
     expect(session.stops, 1);
   });
 
-  // ------------------------------------------------ the mirror's campaign
-
-  testWidgets('the mirror\'s own unlocked courses decide what may start',
+  testWidgets('a mixed legacy catalogue starts the picked ID without a renderer',
       (tester) async {
-    final (session, _) = await boot(tester, configure: (s) {
-      s.catalogue = const <String>['jumpman'];
-      // The device has earned its second course; this phone has never played
-      // Jumpman at all, and that is not what gates the mirror.
-      s.progress = const MirrorGameProgress(course: 0, unlockedCourse: 2);
+    final (session, _) = await boot(tester,
+        requireDevice: true, withoutRenderer: true, configure: (s) {
+      s.catalogue = [
+        'tetris', 'rally', 'invaders', 'snake',
+        'jumpman', 'probe', 'breakout', 'other',
+      ];
     });
-    expect(_courseOffered(tester, 1), isTrue);
-    expect(_courseOffered(tester, 2), isTrue,
-        reason: 'the device has unlocked it');
-    expect(_courseOffered(tester, 3), isFalse,
-        reason: 'the device has not unlocked it');
-
-    // The locked course is listed and refuses to be chosen; the round then
-    // starts at the course the device actually has.
-    await tester.tap(find.byKey(const ValueKey<String>('course-3')));
+    final tiles = tester.widgetList<InkWell>(find.descendant(
+      of: find.byKey(const ValueKey('game-picker')),
+      matching: find.byType(InkWell),
+    ));
+    expect(tiles.map((tile) => tile.key), [
+      const ValueKey('game-tile-rally'),
+      const ValueKey('game-tile-snake'),
+      const ValueKey('game-tile-probe'),
+    ]);
+    expect(find.text('Two phones'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('game-tile-snake')));
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey<String>('course-1')));
+    await startRound(tester, session);
+    expect(session.started, ['snake']);
+    session.acknowledge();
     await tester.pump();
-    await tester.ensureVisible(find.text('Start Game'));
-    await tester.tap(find.text('Start Game'));
     await tester.pump();
-    await tester.pump();
-
-    expect(session.started, <String>['jumpman']);
-    expect(session.startCounts, <int>[1]);
-    expect(session.startCourses, <int?>[1],
-        reason:
-            'the course the player picked is what the device was asked for');
+    expect(find.byKey(const ValueKey('control-Up')), findsOneWidget);
   });
 
-  testWidgets(
-      'a progress push unlocks the course it names, and the next start '
-      'asks for it', (tester) async {
-    final (session, _) = await boot(tester, configure: (s) {
-      s.catalogue = const <String>['jumpman'];
-      s.progress = const MirrorGameProgress(course: 0, unlockedCourse: 1);
-    });
-    expect(_courseOffered(tester, 2), isFalse);
-
-    // The device earned a course: it says so on the status channel, and the
-    // picker follows at once.
-    session.statuses.add('game progress jumpman 1 2');
-    await tester.pump();
-    expect(_courseOffered(tester, 2), isTrue);
-    expect(
-        tester
-            .widget<ChoiceChip>(find.byKey(const ValueKey<String>('course-2')))
-            .selected,
-        isTrue,
-        reason: 'the campaign continues where the device got to');
-
-    await tester.ensureVisible(find.text('Start Game'));
-    await tester.tap(find.text('Start Game'));
-    await tester.pump();
-    await tester.pump();
-    expect(session.startCourses, <int?>[2]);
-  });
-
-  testWidgets('a course the mirror could not save is said', (tester) async {
-    final (session, _) = await boot(tester, configure: (s) {
-      s.catalogue = const <String>['jumpman'];
-      s.progress = const MirrorGameProgress(course: 0, unlockedCourse: 1);
-    });
-    session.statuses.add('game progress jumpman 1 2');
-    await tester.pump();
-    // The device earned the course but could not write it, which only the
-    // player can do anything about.
-    session.statuses.add('game progress unsaved');
-    await tester.pump();
-    await tester.pump();
-    expect(find.textContaining('Could not save course progress on the mirror'),
-        findsOneWidget);
-    expect(find.text('Dismiss'), findsOneWidget);
-  });
-
-  testWidgets(
-      'a device that refuses to report its progress says so, and no '
-      'course is asked for', (tester) async {
-    final (session, _) = await boot(tester, configure: (s) {
-      s.catalogue = const <String>['jumpman'];
-      s.progressFailure = BlePushException('progress storage');
-    });
-    expect(find.byKey(const ValueKey<String>('course-progress-error')),
-        findsOneWidget);
-    expect(find.textContaining('Could not read the course progress'),
-        findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('course-1')), findsNothing,
-        reason: 'no campaign is offered off a guess');
-
-    // A start is still possible: it names no course, leaving the device on its
-    // own default rather than on one this phone invented.
-    await tester.ensureVisible(find.text('Start Game'));
-    await tester.tap(find.text('Start Game'));
-    await tester.pump();
-    await tester.pump();
-    expect(session.startCourses, <int?>[null]);
-  });
-
-  testWidgets('a device without the command starts its own default course',
+  testWidgets('an unsupported-only catalogue offers an update, never a start',
       (tester) async {
-    final (session, _) = await boot(tester, configure: (s) {
-      s.catalogue = const <String>['jumpman'];
-      // Null is the `unknown command` of firmware that has no campaign at all.
-      s.progress = null;
-    });
-    expect(find.byKey(const ValueKey<String>('course-1')), findsNothing);
-    expect(find.byKey(const ValueKey<String>('course-progress-error')),
-        findsNothing,
-        reason: 'an older firmware is not a failure');
-
-    await tester.ensureVisible(find.text('Start Game'));
-    await tester.tap(find.text('Start Game'));
+    final (session, _) = await boot(tester,
+        requireDevice: true, withoutRenderer: true,
+        configure: (s) => s.catalogue = ['jumpman', 'invaders', 'unknown']);
+    expect(find.textContaining('Update the mirror firmware'), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-picker')), findsNothing);
+    expect(find.text('Start Game'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
-    await tester.pump();
-    expect(session.startCourses, <int?>[null]);
+    expect(session.started, isEmpty);
+    expect(session.joins, 0);
   });
 
-  testWidgets('a mirror campaign round names its course and what it unlocked',
-      (tester) async {
-    final (session, _) = await boot(tester, configure: (s) {
-      s.catalogue = const <String>['jumpman'];
-      s.progress = const MirrorGameProgress(course: 0, unlockedCourse: 2);
+  for (final hadSeatOffer in [false, true]) {
+    testWidgets('a seat broadcast identifies the round before offering controls '
+        '(previous seat offer: $hadSeatOffer)', (tester) async {
+      final (session, _) = await boot(tester, requireDevice: true,
+          withoutRenderer: true, configure: (s) {
+        s.catalogue = ['rally', 'obsolete'];
+        if (hadSeatOffer) {
+          s.sessionInfo = const MirrorSessionInfo(
+              id: 'rally', seats: 1, need: 2, state: 'waiting', me: 0);
+        }
+      });
+      expect(find.text(hadSeatOffer ? 'Join as Player 2' : 'Start Game'),
+          findsOneWidget);
+
+      final lookup = Completer<MirrorSessionInfo?>();
+      session.pendingSession = lookup;
+      session.statuses.add('game players 1 2');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('join-round')), findsNothing);
+      expect(find.text('Start Game'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      lookup.complete(const MirrorSessionInfo(
+          id: 'obsolete', seats: 1, need: 2, state: 'waiting', me: 0));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('obsolete'), findsNothing);
+      expect(find.text('Stop game'), findsOneWidget);
+      expect(session.started, isEmpty);
+      expect(session.joins, 0);
+      expect(session.inputs, isEmpty);
     });
-    await tester.ensureVisible(find.text('Start Game'));
-    await tester.tap(find.text('Start Game'));
-    await tester.pump();
-    session.acknowledge(controls: _buttonsOnly);
-    await tester.pump();
-    await tester.pump();
-
-    // The round is on the course this phone asked for, and the device says so
-    // in its own words once it is running it.
-    session.statuses.add('game progress jumpman 2 2');
-    await tester.pump();
-    expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey<String>('course-active')))
-            .data,
-        'Course 2 · Pipe Garden');
-    expect(find.byKey(const ValueKey<String>('course-earned')), findsNothing);
-
-    // The device's flag goes up mid-round: the course it opened is said beside
-    // the round that earned it.
-    session.statuses.add('game progress jumpman 3 3');
-    await tester.pump();
-    expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey<String>('course-active')))
-            .data,
-        'Course 3 · Koopa Quarry');
-    expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey<String>('course-earned')))
-            .data,
-        'Course 3 Koopa Quarry unlocked');
-  });
-}
-
-/// One pure white pixel of a 64x32 panel frame: the cannon's own bullet.
-List<Offset> _whitePixels(Uint8List rgba) {
-  final out = <Offset>[];
-  for (var y = 0; y < 32; y++) {
-    for (var x = 0; x < 64; x++) {
-      final int i = (y * 64 + x) * 4;
-      if (rgba[i] == 255 && rgba[i + 1] == 255 && rgba[i + 2] == 255) {
-        out.add(Offset(x.toDouble(), y.toDouble()));
-      }
-    }
   }
-  return out;
+
+  testWidgets('a remote round cancels a pending tilt start', (tester) async {
+    final (session, _) = await boot(tester, requireDevice: true,
+        withoutRenderer: true, configure: (s) => s.catalogue = ['probe']);
+    await beginCalibration(tester);
+    session.sessionInfo = const MirrorSessionInfo(
+        id: 'obsolete', seats: 1, need: 2, state: 'waiting', me: 0);
+    session.statuses.add('game players 1 2');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Hold the phone still'), findsNothing);
+    expect(find.text('Stop game'), findsOneWidget);
+    expect(session.started, isEmpty);
+    expect(session.inputs, isEmpty);
+  });
+
+  for (final id in ['jumpman', 'unreleased', 'gallery']) {
+    testWidgets('session discovery never offers an incompatible seat ($id)',
+        (tester) async {
+      final lookup = Completer<MirrorSessionInfo?>();
+      final (session, _) = await boot(tester, requireDevice: true,
+          withoutRenderer: true, configure: (s) {
+        s.catalogue = ['jumpman', 'snake'];
+        s.pendingSession = lookup;
+      });
+      // No window to start a replacement while reading the active state.
+      expect(find.text('Start Game'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      lookup.complete(MirrorSessionInfo(
+          id: id, seats: 1, need: 2, state: 'waiting', me: 0));
+      await tester.pump();
+      await tester.pump();
+      session.statuses.add('game players 2 2');
+      session.statuses.add('game resumed');
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining(RegExp(id, caseSensitive: false)), findsNothing);
+      expect(find.byKey(const ValueKey('game-name')), findsNothing);
+      expect(find.byKey(const ValueKey('control-Up')), findsNothing);
+      expect(find.byKey(const ValueKey('join-round')), findsNothing);
+      expect(find.text('Start Game'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(session.started, isEmpty);
+      expect(session.joins, 0);
+      expect(session.inputs, isEmpty);
+      await tester.tap(find.text('Stop game'));
+      await tester.pump();
+      await tester.pump();
+      expect(session.stops, 1);
+      expect(find.text('Start Game'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a selection that changes position on reconnect still starts by ID',
+      (tester) async {
+    final (_, connection) = await boot(tester, requireDevice: true,
+        withoutRenderer: true, configure: (s) => s.catalogue = ['rally', 'snake']);
+    await tester.tap(find.byKey(const ValueKey('game-tile-snake')));
+    await tester.pump();
+    final next = _Session()..catalogue = ['obsolete', 'snake', 'racer'];
+    connection.replace(next);
+    await tester.pump();
+    await tester.pump();
+    expect(next.started, isEmpty);
+    await startRound(tester, next);
+    expect(next.started, ['snake'], reason: 'the previous index now holds Racer');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await next.statuses.close();
+  });
+
+  testWidgets('a replacement link never receives the old gamepad or a rejoin',
+      (tester) async {
+    final (old, connection) = await boot(tester, requireDevice: true);
+    await startRound(tester, old);
+    old.acknowledge();
+    await tester.pump();
+    await tester.pump();
+    final next = _Session()
+      ..catalogue = ['snake', 'breakout']
+      ..sessionInfo = const MirrorSessionInfo(
+          id: 'breakout', seats: 1, need: 2, state: 'paused', me: 1);
+    connection.replace(next);
+    await tester.pump();
+    await tester.pump();
+    old.statuses.add('game stopped');
+    next.statuses.add('game resumed');
+    await tester.pump();
+    expect(find.textContaining(RegExp('breakout', caseSensitive: false)),
+        findsNothing);
+    expect(find.byKey(const ValueKey('join-round')), findsNothing);
+    expect(find.byKey(const ValueKey('control-Up')), findsNothing);
+    expect(find.text('Stop game'), findsOneWidget);
+    expect(next.inputs, isEmpty);
+    expect(next.started, isEmpty);
+    expect(next.joins, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await next.statuses.close();
+  });
+
+  for (final changedAtJoin in [true, false]) {
+    testWidgets(
+        'a seat that changes ${changedAtJoin ? 'at join' : 'after join'} '
+        'cannot drive its replacement', (tester) async {
+      final (session, connection) = await boot(tester, requireDevice: true,
+          withoutRenderer: true, configure: (s) {
+        s.catalogue = ['rally', 'tetris'];
+        s.sessionInfo = const MirrorSessionInfo(
+            id: 'rally', seats: 1, need: 2, state: 'waiting', me: 0);
+        s.joinResult =
+            MirrorGame(changedAtJoin ? 'tetris' : 'rally', _buttonsOnly);
+        s.joinInfo = const MirrorSessionInfo(
+            id: 'tetris', seats: 2, need: 2, state: 'playing', me: 2);
+      });
+      await tester.tap(find.byKey(const ValueKey('join-round')));
+      await tester.pump();
+      await tester.pump();
+      expect(session.joins, 1);
+      expect(session.inputs, isEmpty);
+      expect(connection.session, isNull);
+      expect(find.byKey(const ValueKey('control-Up')), findsNothing);
+      expect(find.textContaining(RegExp('tetris', caseSensitive: false)),
+          findsNothing);
+    });
+  }
 }

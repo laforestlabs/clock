@@ -1,18 +1,15 @@
 // mDNS discovery of mirrors on the LAN.
 //
-// The mirror advertises _smartmirror._tcp (port 80) when it is on the
-// station network, so a desktop designer can find it without typing an IP.
-// The chain is PTR -> SRV -> A, each answered by the same device. Discovery
-// failing (no multicast on the network, the service not advertised) yields
-// an empty stream; the Mirror screen falls back to manual IP entry, which is
-// also how you point at the fake mirror during development.
+// The mirror advertises _smartmirror._tcp on its secure port. SRV, A and TXT
+// are only hints: before adopting a new address the registry verifies the
+// certificate and owner bearer already enrolled for that exact mirror.
 //
 // Android needs one extra step. Its Wi-Fi stack drops IPv4 multicast whenever
 // no app holds a `WifiManager.MulticastLock`: the framework programs the Wi-Fi
 // firmware's packet filter with `Multicast: DROP` when client mode starts and
 // only a lock clears it (`ClientModeImpl.setupClientMode` ->
 // `WifiMulticastLockManager`). mDNS answers are multicast, so discovery finds
-// nothing there while unicast HTTP to the same mirror works. MainActivity owns
+// nothing there while unicast HTTPS to the same mirror works. MainActivity owns
 // the lock; this file holds it for exactly one browse and releases it even when
 // starting the client fails.
 
@@ -34,39 +31,26 @@ const MethodChannel _multicastChannel = MethodChannel(
 
 /// A mirror found on the LAN.
 class LanDevice {
-  LanDevice(this.ip, this.port, {this.name = '', this.bleAddress = ''});
+  LanDevice(this.ip, this.port, {this.id = '', this.bleAddress = ''});
 
   /// The device one answered SRV/A/TXT set describes.
   ///
-  /// The address is where the mirror is. What it calls itself, and the
-  /// Bluetooth address it answers on, come from the service's TXT record: the
-  /// advertisement's own names are hardware-derived discovery keys (the SRV
-  /// target, the instance FQDN) and are not carried here at all.
+  /// A TXT record cannot name a trusted device or enroll a Bluetooth alias.
   factory LanDevice.fromRecords(
     SrvResourceRecord service,
     IPAddressResourceRecord address,
     Map<String, String> txt,
   ) =>
       LanDevice(address.address.address, service.port,
-          name: txt['name'] ?? '', bleAddress: txt['ble'] ?? '');
+          id: txt['id'] ?? '', bleAddress: txt['ble'] ?? '');
 
   final String ip;
   final int port;
 
-  /// The mirror's own friendly name, empty for firmware that predates the TXT
-  /// record. A name, not a key: it is what the owner sees on the device and
-  /// what a rename changes.
-  final String name;
+  /// Unauthenticated lookup hint, never a new registry identity.
+  final String id;
 
-  /// The Bluetooth address this mirror advertises under, empty when it does
-  /// not say.
-  ///
-  /// This is the one thing that can join a mirror found on the LAN to the
-  /// record a Bluetooth scan made for the same hardware: identity is reported
-  /// per transport, and a Bluetooth record that has not confirmed an identity
-  /// carries nothing else in common with it. The claim is the mirror's own,
-  /// and it is checked the first time the link is used (a session that reports
-  /// another mirror's identity is dropped).
+  /// Advertised Bluetooth address, not evidence that a phone owns this bond.
   final String bleAddress;
 
   @override

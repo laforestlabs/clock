@@ -143,6 +143,9 @@ int ml_text_draw(ml_canvas *c, const ml_font *f, int x, int y,
  * width_1x includes gaps; draw returns the scaled advance rounded to nearest. */
 typedef struct { int width_1x, digit_cell; } ml_tabular_metrics;
 ml_tabular_metrics ml_text_measure_tabular(const ml_font *f, const char *s);
+/* Native advance with a known cell for f (zero for proportional text).
+ * Unsupported bytes do not advance or introduce a gap; NULL inputs return 0. */
+int ml_text_width_1x(const ml_font *f, const char *s, int digit_cell);
 int ml_text_draw_tabular(ml_canvas *c, const ml_font *f, int x, int y,
                          const char *s, ml_rgb color, int scale_q8, int digit_cell);
 
@@ -155,12 +158,19 @@ int ml_text_draw_pal(ml_canvas *c, const ml_font *f, int x, int y,
                      const char *s, const ml_rgb *pal, int scale_q8);
 
 /*
- * Draw text truncated to max_w pixels, appending a one-pixel ellipsis marker if
- * it did not fit. Used by the agenda and todo widgets, where entries routinely
- * overflow a 64px column.
+ * Draw as many whole glyphs as fit in max_w, adding a two-dot marker on
+ * truncation. Even a marker wider than max_w is drawn subject to the canvas
+ * clip. Returns the logical advance including any marker, rounded to nearest.
  */
 int ml_text_draw_clipped(ml_canvas *c, const ml_font *f, int x, int y,
                          int max_w, const char *s, ml_rgb color, int scale_q8);
+
+/* Same truncation, reusing the native width and cell measured for (f, s).
+ * With a positive cell, fit requires the entire Q8 advance to fit; zero
+ * retains the proportional draw's nearest-pixel fit check. */
+int ml_text_draw_clipped_measured(ml_canvas *c, const ml_font *f, int x, int y,
+                                  int max_w, const char *s, ml_rgb color, int scale_q8,
+                                  ml_tabular_metrics metrics);
 
 #ifdef __cplusplus
 }

@@ -1,15 +1,38 @@
 // The wizard's map pin page, rendered for real (unlike the wizard tests,
 // which stub the picker). flutter_map resolves a single tap through a
 // double-tap timeout, so the test advances fake time before asserting.
-// Tile network errors are silenced by the provider; the pin logic is what
-// this pins down.
+// The widget-test binding blocks network traffic; no test needs a live tile.
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:mirror_designer/src/ui/place_pin_page.dart';
 
+import 'support/credit_links.dart';
+
 void main() {
+  testWidgets('the visible map credit opens copyright without placing a pin',
+      (tester) async {
+    final urls = captureCreditLinks(tester);
+    await tester.binding.setSurfaceSize(const Size(360, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(
+      home: PlacePinPage(initial: LatLng(43.42, -83.95)),
+    ));
+
+    final tiles = tester.widget<TileLayer>(find.byType(TileLayer));
+    final userAgent = tiles.tileProvider.headers['User-Agent'];
+    expect(userAgent, contains('MirrorDesigner'));
+    expect(userAgent, isNot(contains('com.example')));
+    expect(urls, isEmpty);
+
+    await tester.tap(find.text('© OpenStreetMap contributors'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(urls, ['https://www.openstreetmap.org/copyright']);
+    expect(find.text('No spot picked yet'), findsOneWidget);
+  });
+
   testWidgets('a tap pins the spot and Use this spot returns it',
       (tester) async {
     LatLng? result;

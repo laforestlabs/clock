@@ -15,7 +15,6 @@ import '../services/bundled_firmware.dart';
 import '../services/firmware_update.dart';
 import '../services/mirror_ble.dart';
 import '../services/mirror_devices.dart';
-import '../services/mirror_lan.dart';
 
 /// Ask whether to update a mirror running [deviceVersion] to [bundledVersion],
 /// the firmware this app ships. Returns true when the owner asked for it.
@@ -72,40 +71,21 @@ Future<bool> confirmFirmwareUpdate(
   return answer == true;
 }
 
-/// Whether this phone can open a connection to the mirror at [ip], offering to
-/// retry when it cannot. Returns false when the owner gave up.
-///
-/// Everything that follows sends megabytes over WiFi, and Bluetooth and WiFi
-/// are separate paths, so a mirror that looks connected over Bluetooth can
-/// still be unreachable at its WiFi address.
-///
-/// [lanFactory] is the transport this app sends through, so the probe and the
-/// upload that follows it cannot end up talking to the address by different
-/// means (and a test answers the probe instead of the network).
-Future<bool> ensureMirrorReachable(
-  BuildContext context,
-  String ip, {
-  MirrorLan Function(String ip)? lanFactory,
-}) async {
-  final lan = (lanFactory ?? MirrorLan.new)(ip);
+/// Check the selected mirror, not merely the listener at its last address.
+Future<bool> ensureMirrorReachable(BuildContext context, MirrorDevice device) async {
   while (context.mounted) {
-    if (await lan.reachable()) return true;
+    if (device.removed) return false;
+    if (await device.owner.reachable(device)) return true;
     if (!context.mounted) return false;
     final retry = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("Can't reach the mirror over WiFi"),
         content: Text(
-          'This phone could not open a connection to $ip.\n\n'
-          'Bluetooth and WiFi are separate paths, so a mirror that looks '
-          'connected can still be unreachable at its WiFi address. The two '
-          'usual causes:\n\n'
-          '• A VPN on this phone is routing local traffic into its tunnel. '
-          'Turn it off, or allow local-network traffic (Proton VPN: Allow '
-          'LAN connections).\n'
-          '• This phone is not on the same WiFi network as the mirror.\n\n'
-          'The data itself travels over WiFi — Bluetooth only carries the '
-          'command — so this has to work before anything is sent.',
+          'This phone could not verify a secure connection to ${device.displayName}. '
+          'Pair it over Bluetooth first. If it is already paired, check that '
+          'both devices are on the same Wi-Fi and that your VPN permits local '
+          'network traffic. No picture has been sent.',
         ),
         actions: <Widget>[
           TextButton(

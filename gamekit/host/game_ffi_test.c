@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "game_ffi.h"
+#include "game_registry.h"
 
 static uint32_t fnv1a(const uint8_t *p, size_t n)
 {
@@ -37,10 +38,14 @@ static void ascii(const uint8_t *rgb, int w, int h)
  * Dart makes: open, a few button presses per game, step, render. Returns the
  * frame hash, 0 on failure. Each game gets its own small input script so the
  * input path is exercised, not just the tick loop. */
-static uint32_t run_game(const char *id, uint32_t seed)
+static uint32_t run_game(const char *id, uint32_t seed, bool extra_draw)
 {
     ml_game_session *s = ml_game_open(id, 64, 32, seed, 1);
     if (!s) return 0;
+    if (extra_draw && !ml_game_render_rgba(s)) {
+        ml_game_close(s);
+        return 0;
+    }
 
     if (!strcmp(id, "snake")) {
         ml_game_input(s, 1, 1, 1);  /* Down */
@@ -50,31 +55,6 @@ static uint32_t run_game(const char *id, uint32_t seed)
         for (int t = 0; t < 30; t++) ml_game_step(s, 33);
         ml_game_input(s, 1, 3, 0);
         for (int t = 0; t < 40; t++) ml_game_step(s, 33);
-    } else if (!strcmp(id, "tetris")) {
-        ml_game_input(s, 1, 3, 1);  /* Right */
-        for (int t = 0; t < 30; t++) ml_game_step(s, 33);
-        ml_game_input(s, 1, 3, 0);
-        ml_game_input(s, 1, 0, 1);  /* Up: rotate */
-        for (int t = 0; t < 10; t++) ml_game_step(s, 33);
-        ml_game_input(s, 1, 0, 0);
-        ml_game_input(s, 1, 1, 1);  /* Down: soft drop */
-        for (int t = 0; t < 50; t++) ml_game_step(s, 33);
-        ml_game_input(s, 1, 1, 0);
-    } else if (!strcmp(id, "breakout")) {
-        ml_game_input(s, 1, 0, 1);  /* Left */
-        for (int t = 0; t < 40; t++) ml_game_step(s, 33);
-        ml_game_input(s, 1, 0, 0);
-        ml_game_input(s, 1, 1, 1);  /* Right */
-        for (int t = 0; t < 50; t++) ml_game_step(s, 33);
-        ml_game_input(s, 1, 1, 0);
-    } else if (!strcmp(id, "invaders")) {
-        ml_game_input(s, 1, 1, 1);  /* Right */
-        for (int t = 0; t < 30; t++) ml_game_step(s, 33);
-        ml_game_input(s, 1, 1, 0);
-        ml_game_input(s, 1, 2, 1);  /* Shoot */
-        for (int t = 0; t < 5; t++) ml_game_step(s, 33);
-        ml_game_input(s, 1, 2, 0);
-        for (int t = 0; t < 55; t++) ml_game_step(s, 33);
     } else if (!strcmp(id, "racer") || !strcmp(id, "cave")) {
         ml_game_input(s, 1, 0, 1);
         ml_game_step(s, 100);
@@ -85,14 +65,6 @@ static uint32_t run_game(const char *id, uint32_t seed)
         ml_game_input(s, 1, 1, 1);
         ml_game_step(s, 100);
         ml_game_input(s, 1, 1, 0);
-    } else if (!strcmp(id, "jumpman")) {
-        /* Run right and jump: the two things the game is. */
-        ml_game_input(s, 1, 1, 1);
-        for (int t = 0; t < 20; t++) ml_game_step(s, 25);
-        ml_game_input(s, 1, 2, 1);
-        for (int t = 0; t < 14; t++) ml_game_step(s, 25);
-        ml_game_input(s, 1, 2, 0);
-        for (int t = 0; t < 56; t++) ml_game_step(s, 25);
     } else if (!strcmp(id, "maze") || !strcmp(id, "gallery") ||
                !strcmp(id, "probe")) {
         int gallery = !strcmp(id, "gallery");
@@ -104,6 +76,9 @@ static uint32_t run_game(const char *id, uint32_t seed)
         if (gallery) ml_game_input(s, 1, 4, 1);
         for (int t = 0; t < 86; t++) ml_game_step(s, 25);
     } else {
+        ml_game_input(s, 1, 1, 1);  /* Rally: move the paddle down. */
+        ml_game_step(s, 100);
+        ml_game_input(s, 1, 1, 0);
         for (int t = 0; t < 90; t++) ml_game_step(s, 33);
     }
 
@@ -115,48 +90,42 @@ static uint32_t run_game(const char *id, uint32_t seed)
 
 int main(void)
 {
-    /* A launch can choose an earned course, but cannot skip its unlock bound
-     * or replace a course after play has started. Reopening preserves access
-     * only through the saved highest unlock supplied by the caller. */
-    ml_game_session *campaign = ml_game_open("jumpman", 64, 32, 1, 1);
-    if (!campaign) return 1;
-    if (ml_game_start_course(campaign, 2, 1) ||
-        ml_game_course(campaign) != 1 ||
-        !ml_game_start_course(campaign, 2, 2) ||
-        ml_game_course(campaign) != 2 ||
-        ml_game_unlocked(campaign) != 2) {
-        fprintf(stderr, "campaign launch/unlock guard failed\n");
-        ml_game_close(campaign);
+    static const char *const expected_ids[] = {
+        "rally", "snake", "probe", "racer", "cave", "maze", "gallery"
+    };
+    const int expected_count = (int)(sizeof(expected_ids) / sizeof(expected_ids[0]));
+    const int ngames = ml_game_count();
+    if (ngames != expected_count || ml_fw_game_count() != expected_count) {
+        fprintf(stderr, "expected %d games, phone has %d and mirror has %d\n",
+                expected_count, ngames, ml_fw_game_count());
         return 1;
     }
-    ml_game_step(campaign, 25);
-    if (ml_game_start_course(campaign, 1, 2) ||
-        ml_game_course(campaign) != 2) {
-        fprintf(stderr, "campaign changed after play began\n");
-        ml_game_close(campaign);
-        return 1;
-    }
-    ml_game_close(campaign);
-    campaign = ml_game_open("jumpman", 64, 32, 1, 1);
-    if (!campaign) return 1;
-    if (!ml_game_start_course(campaign, 1, 2) ||
-        ml_game_unlocked(campaign) != 2) {
-        fprintf(stderr, "replaying an earlier course lost the saved unlock\n");
-        ml_game_close(campaign);
-        return 1;
-    }
-    ml_game_close(campaign);
-
-    int ngames = ml_game_count();
     printf("games compiled in: %d\n", ngames);
-    for (int i = 0; i < ngames; i++)
+    for (int i = 0; i < ngames; i++) {
+        const char *id = ml_game_id(i);
+        const ml_game_vt *game = ml_fw_game_at(i);
+        if (!game || strcmp(id, expected_ids[i]) || strcmp(game->id, id) ||
+            ml_fw_game_find(id) != game) {
+            fprintf(stderr, "expected %s at %d, phone has %s and mirror has %s\n",
+                    expected_ids[i], i, id, game ? game->id : "(none)");
+            return 1;
+        }
         printf("  [%d] %s (%s), max %d players, %d controls: ",
                i, ml_game_name(i), ml_game_id(i),
                ml_game_max_players(i), ml_game_control_count(i));
-    for (int i = 0; i < ngames; i++)
         for (int c = 0; c < ml_game_control_count(i); c++)
             printf("%s ", ml_game_control_label(i, c));
-    printf("\n");
+        printf("\n");
+    }
+
+    /* A stale id must not silently open a different game. */
+    const char *unknown = "not-in-catalogue";
+    ml_game_session *unexpected = ml_game_open(unknown, 64, 32, 1, 1);
+    if (unexpected || ml_fw_game_find(unknown)) {
+        ml_game_close(unexpected);
+        fprintf(stderr, "an unlisted game id was accepted\n");
+        return 1;
+    }
 
     /* Open rally at 64x32, 1 player, seed 1. */
     ml_game_session *s = ml_game_open("rally", 64, 32, 1, 1);
@@ -188,18 +157,14 @@ int main(void)
 
     ml_game_close(s);
 
-    /* Every single-player game: run the identical seed and input stream into
-     * two sessions and require the same frame hash, the framework's
-     * determinism promise exercised through the same FFI calls Dart makes. */
-    static const char *GAMES[] = {
-        "snake", "tetris", "breakout", "invaders", "probe",
-        "racer", "cave", "maze", "gallery", "jumpman"
-    };
-    for (size_t i = 0; i < sizeof(GAMES) / sizeof(GAMES[0]); i++) {
-        uint32_t a = run_game(GAMES[i], 7);
-        uint32_t b = run_game(GAMES[i], 7);
+    /* Every advertised game must open by ID and produce the same panel for
+     * the same seed and input, even if one session drew an extra frame. */
+    for (int i = 0; i < ngames; i++) {
+        const char *id = ml_game_id(i);
+        uint32_t a = run_game(id, 7, false);
+        uint32_t b = run_game(id, 7, true);
         printf("%-9s 64x32 frame hash: %08x (x2 determinism: %s)\n",
-               GAMES[i], a, a == b && a != 0 ? "MATCH" : "MISMATCH");
+               id, a, a == b && a != 0 ? "MATCH" : "MISMATCH");
         if (a == 0 || a != b) { printf("FAIL\n"); return 1; }
     }
 

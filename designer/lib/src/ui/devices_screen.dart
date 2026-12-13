@@ -17,12 +17,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
 import '../services/mirror_devices.dart';
+import '../services/mirror_display.dart';
 import 'add_device_screen.dart';
 import 'app_brand.dart';
 import 'ble_prompt.dart';
 import 'device_preview.dart';
 import 'device_routes.dart';
 import 'device_screen.dart';
+import 'provider_credits.dart';
 
 class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key, required this.devices});
@@ -471,8 +473,8 @@ class _DevicesScreenState extends State<DevicesScreen>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Add a mirror by its address, or pair one nearby over '
-                  'Bluetooth.',
+                  'Pair a nearby mirror over Bluetooth first. Once paired, '
+                  'you can also reach it by its Wi-Fi address.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: scheme.onSurfaceVariant,
@@ -533,6 +535,11 @@ class _DevicesScreenState extends State<DevicesScreen>
                     ),
                 ],
               ),
+              if (devices.any((d) => d.frame?.mode == DisplayMode.clock))
+                const Padding(
+                  padding: EdgeInsets.only(top: gridGap),
+                  child: ClockDataCredits(),
+                ),
             ],
           ),
         );

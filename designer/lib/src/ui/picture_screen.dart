@@ -42,11 +42,11 @@ typedef PictureRenderer = Future<Uint8List> Function(
   Rect? crop,
 });
 
-/// Asks whether this phone can open a connection to [endpoint], offering to
+/// Asks whether this phone can securely reach the selected mirror, offering to
 /// retry. The default is [ensureMirrorReachable].
 typedef PictureReachability = Future<bool> Function(
   BuildContext context,
-  String endpoint,
+  MirrorDevice device,
 );
 
 /// PNG and JPEG only: the mirror has no decoder, so the app must decode the
@@ -61,9 +61,6 @@ const XTypeGroup _pictureTypes = XTypeGroup(
 /// Opens the platform picker for one picture. Cancel returns null.
 Future<XFile?> openPictureFile() =>
     openFile(acceptedTypeGroups: <XTypeGroup>[_pictureTypes]);
-
-Future<bool> _defaultReachability(BuildContext context, String endpoint) =>
-    ensureMirrorReachable(context, endpoint);
 
 /// The composed bytes as the shared pixel-exact preview's input.
 ///
@@ -401,8 +398,8 @@ class _PictureScreenState extends State<PictureScreen> {
     try {
       // Megabytes travel over Wi-Fi, and Bluetooth and Wi-Fi are separate
       // paths, so this is checked before anything is sent.
-      final reachable = await (widget.reachability ?? _defaultReachability)(
-          context, endpoint);
+      final reachable = await (widget.reachability ?? ensureMirrorReachable)(
+          context, device);
       if (!mounted) return;
       if (!reachable) {
         setState(() => _sending = false);
@@ -487,7 +484,7 @@ class _PictureScreenState extends State<PictureScreen> {
   String _failureMessage(Object error) {
     if (error is MirrorRegistryException) return error.message;
     if (error is MirrorApiException) return error.message;
-    return '$error';
+    return 'The secure picture request did not complete.';
   }
 
   /// Handles a panel that turned out not to be the size the prepared bytes
