@@ -53,6 +53,8 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   bool _addingBle = false;
   bool get _adding => _addingAddress || _addingBle;
   bool _scanning = false;
+  bool _scanned = false;
+  String? _addressError;
   bool _searching = false;
   String? _error;
   String? _note;
@@ -76,16 +78,16 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   }
 
   Future<void> _addManual() async {
-    if (_adding) return;
+    if (_adding || _scanning) return;
     final parsed = parseMirrorAddress(_host.text);
     if (parsed == null) {
-      setState(() => _error = 'Enter a hostname or IP address, such as '
+      setState(() => _addressError = 'Enter a hostname or IP address, such as '
           '192.168.1.50. Only HTTPS port 443 is supported.');
       return;
     }
     setState(() {
       _addingAddress = true;
-      _error = null;
+      _addressError = null;
     });
     try {
       final device = await widget.devices.addLan(parsed.host, parsed.port,
@@ -96,7 +98,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       if (!mounted) return;
       setState(() {
         _addingAddress = false;
-        _error = describeRegistryError(e);
+        _addressError = describeRegistryError(e);
       });
     }
   }
@@ -104,6 +106,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   Future<void> _scan() async {
     setState(() {
       _scanning = true;
+      _scanned = false;
       _error = null;
       _nearby.clear();
     });
@@ -112,7 +115,10 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       // can then determine the real adapter state and offer its system prompt.
       final found = await widget.devices.scanBle();
       if (!mounted) return;
-      setState(() => _nearby.addAll(found));
+      setState(() {
+        _scanned = true;
+        _nearby.addAll(found);
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = describeRegistryError(e));
@@ -173,8 +179,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     setState(() {
       _searching = false;
       _note = widget.devices.discoveryError ??
-          'Finished looking for paired mirrors on this network. '
-          'Use Bluetooth to pair a new one.';
+          'Search complete. Check Devices for updated connections.';
     });
   }
 
@@ -185,139 +190,177 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     final known = widget.devices.devices.where((d) => !d.removed && d.id != null);
     return Scaffold(
       appBar: AppBar(
-        title: Text(pairing == null ? 'Add device' : 'Connect Bluetooth'),
-        actions: [IconButton(tooltip: 'Pairing help', icon: const Icon(Icons.help_outline),
-            onPressed: () => showOwnerPairingHelp(context))],
+        title: Text(pairing == null ? 'Add device' : 'Connect Bluetooth',
+            overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            tooltip: 'Pairing help',
+            icon: const Icon(Icons.help_outline),
+            onPressed: () => showOwnerPairingHelp(context),
+          ),
+        ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text('Nearby', style: theme.textTheme.titleMedium),
-              ),
-              TextButton.icon(
-                onPressed: _scanning || _adding ? null : () => unawaited(_scan()),
-                icon: _scanning
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.bluetooth_searching),
-                label: Text(_scanning ? 'Scanning…' : 'Scan'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_addingBle)
-            Semantics(
-              liveRegion: true,
-              child: const Text('Watch the mirror. When it shows BT PIN, open the '
-                  'Bluetooth pairing notification on your phone if Android '
-                  'has not opened a dialog. Enter CHECK here afterward.'),
-            ),
-          if (_error != null) ...<Widget>[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Icon(Icons.error_outline,
-                    size: 18, color: theme.colorScheme.error),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(_error!, style: theme.textTheme.bodySmall),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (_nearby.isEmpty)
-            Text(
-              'No Bluetooth devices yet. Tap Scan with the mirror powered on '
-              'and in range.',
-              style: theme.textTheme.bodySmall,
-            )
-          else
-            for (final entry in _nearby)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.bluetooth),
-                title: Text(entry.name.isEmpty
-                    ? entry.device.remoteId.str
-                    : entry.name),
-                subtitle:
-                    Text('${entry.device.remoteId.str} · ${entry.rssi} dBm'),
-                enabled: !_adding,
-                onTap: () => unawaited(_pick(entry)),
-              ),
-          if (pairing != null)
-            Text('Select the Bluetooth radio for ${pairing.displayName}. '
-                'The mirror must prove its identity before this record changes.')
-          else ...<Widget>[
-            const Divider(height: 32),
-            Text('On this network', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(
-              'An address alone cannot unlock a mirror. Choose a saved mirror '
-              'to verify its address with its owner credentials, or remember '
-              'a new address and pair over Bluetooth before using it.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            if (known.isNotEmpty)
-              DropdownButtonFormField<String>(
-                initialValue: _addressOwnerId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Mirror for this address'),
-                items: [
-                  const DropdownMenuItem<String>(value: null, child: Text('New address only')),
-                  for (final d in known)
-                    DropdownMenuItem(value: d.id,
-                      child: Text('${d.displayName} · ${d.id}', overflow: TextOverflow.ellipsis)),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.bluetooth, color: theme.colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text('Pair over Bluetooth',
+                            style: theme.textTheme.titleMedium),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    pairing == null
+                        ? 'Turn on your mirror and stand nearby. Scan, then '
+                            'select your mirror to verify it on the display.'
+                        : 'Select ${pairing.displayName} and verify the codes '
+                            'on its display to connect this phone.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _scanning || _adding
+                        ? null
+                        : () => unawaited(_scan()),
+                    icon: _scanning
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.bluetooth_searching),
+                    label: Text(_scanning ? 'Scanning…' : 'Scan'),
+                  ),
+                  if (_addingBle || _error != null || (_scanned && _nearby.isEmpty))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _addingBle
+                              ? 'Watch the mirror. Enter BT PIN in Android. '
+                                  'If no dialog opens, tap the Bluetooth pairing '
+                                  'notification. Then enter CHECK in this app.'
+                              : _error ??
+                                  'No mirrors found. Check that your mirror is '
+                                  'powered on and nearby, then scan again.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: _error == null ? null : theme.colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    ),
+                  for (final entry in _nearby)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(entry.name.isEmpty
+                          ? entry.device.remoteId.str
+                          : entry.name),
+                      subtitle: Text('${entry.device.remoteId.str} · ${entry.rssi} dBm'),
+                      trailing: const Icon(Icons.chevron_right),
+                      enabled: !_adding,
+                      onTap: () => unawaited(_pick(entry)),
+                    ),
                 ],
-                onChanged: _adding ? null : (id) => setState(() => _addressOwnerId = id),
               ),
-            TextField(
-              controller: _host,
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: 'Address', hintText: '192.168.1.50',
-                border: OutlineInputBorder(),
+            ),
+          ),
+          if (pairing == null) ...[
+            const SizedBox(height: 24),
+            Text('On this network', style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              'Wi-Fi works with mirrors already paired to this phone.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              onSubmitted: (_) => unawaited(_addManual()),
             ),
             const SizedBox(height: 12),
-            // A Wrap, not a Row: two labelled buttons do not fit a phone at
-            // large text scale, and an overflow stripe is not a layout.
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: <Widget>[
-                FilledButton.icon(
-                  onPressed: _adding ? null : () => unawaited(_addManual()),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add address'),
+            OutlinedButton.icon(
+              onPressed: _searching || _adding
+                  ? null
+                  : () => unawaited(_searchNetwork()),
+              icon: const Icon(Icons.wifi_find),
+              label: Text(_searching ? 'Searching…' : 'Find paired mirrors'),
+            ),
+            if (_note != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_note!, style: theme.textTheme.bodySmall),
+              ),
+            const SizedBox(height: 12),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Enter an address manually'),
+              childrenPadding: const EdgeInsets.symmetric(vertical: 12),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'An address only tells this phone where to look. '
+                  'New mirrors still need Bluetooth pairing.',
+                  style: theme.textTheme.bodySmall,
                 ),
+                const SizedBox(height: 16),
+                if (known.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: _addressOwnerId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Mirror for this address',
+                    ),
+                    items: [
+                      const DropdownMenuItem<String>(
+                        value: null,
+                        child: Text('New address only'),
+                      ),
+                      for (final d in known)
+                        DropdownMenuItem(
+                          value: d.id,
+                          child: Text('${d.displayName} · ${d.id}',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: _adding
+                        ? null
+                        : (id) => setState(() => _addressOwnerId = id),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                TextField(
+                  controller: _host,
+                  enabled: !_adding,
+                  autocorrect: false,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: 'Address',
+                    hintText: '192.168.1.50',
+                    errorText: _addressError,
+                    errorMaxLines: 5,
+                  ),
+                  onSubmitted: (_) => unawaited(_addManual()),
+                ),
+                const SizedBox(height: 12),
                 OutlinedButton.icon(
-                  onPressed:
-                      _searching ? null : () => unawaited(_searchNetwork()),
-                  icon: _searching
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.wifi_find),
-                  label: const Text('Find paired mirrors'),
+                  onPressed: _adding || _scanning
+                      ? null
+                      : () => unawaited(_addManual()),
+                  icon: const Icon(Icons.add),
+                  label: Text(_addingAddress ? 'Adding…' : 'Add address'),
                 ),
               ],
             ),
-            if (_note != null) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(_note!, style: theme.textTheme.bodySmall),
-            ],
           ],
         ],
       ),

@@ -312,7 +312,9 @@ bool deviceIsOnline(MirrorDevice device) =>
 /// previews and picture uploads. So a Bluetooth-only device says what is
 /// missing rather than looking broken.
 String deviceStatusText(MirrorDevice device) {
-  if (device.bleConnecting) return 'Connecting…';
+  if (device.bleConnecting) {
+    return device.lanReachable ? 'Wi-Fi · Connecting Bluetooth…' : 'Connecting…';
+  }
   final parts = <String>[
     if (device.lanReachable) 'Wi-Fi',
     if (device.bleConnected) 'Bluetooth',

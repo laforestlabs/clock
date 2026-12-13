@@ -396,7 +396,7 @@ class _DevicesScreenState extends State<DevicesScreen>
             icon: const Icon(Icons.refresh),
             onPressed: () => unawaited(_refreshAll()),
           ),
-          IconButton(
+          IconButton.filledTonal(
             tooltip: 'Add device',
             icon: const Icon(Icons.add),
             onPressed: () => unawaited(_openAddDevice()),
@@ -482,8 +482,8 @@ class _DevicesScreenState extends State<DevicesScreen>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Pair a nearby mirror over Bluetooth first. Once paired, '
-                  'you can also reach it by its Wi-Fi address.',
+                  'Turn on your mirror and keep it nearby. Pair over '
+                  'Bluetooth to control it from this phone.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: scheme.onSurfaceVariant,
@@ -513,10 +513,13 @@ class _DevicesScreenState extends State<DevicesScreen>
           return const SizedBox.shrink();
         }
         final available = constraints.maxWidth - gridPadding * 2;
-        final columns = math.max(
-          1,
-          ((available + gridGap) / (targetTileWidth + gridGap)).floor(),
-        );
+        final single = devices.length == 1;
+        final columns = single
+            ? 1
+            : math.max(
+                1,
+                ((available + gridGap) / (targetTileWidth + gridGap)).floor(),
+              );
         final width = (available - gridGap * (columns - 1)) / columns;
         return SingleChildScrollView(
           padding: const EdgeInsets.all(gridPadding),
@@ -524,16 +527,19 @@ class _DevicesScreenState extends State<DevicesScreen>
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              _GridHeading(devices: devices),
-              const SizedBox(height: gridGap),
+              if (!single) ...[
+                _GridHeading(devices: devices),
+                const SizedBox(height: gridGap),
+              ],
               Wrap(
                 spacing: gridGap,
                 runSpacing: gridGap,
                 children: <Widget>[
                   for (final device in devices)
                     SizedBox(
-                      width: width,
+                      width: single ? math.min(width, 480) : width,
                       child: _DeviceTile(
+                        featured: single,
                         key: _tileKeys.putIfAbsent(
                           device.key,
                           () => GlobalKey(),
@@ -567,20 +573,9 @@ class _GridHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final answering = devices.where(deviceIsOnline).length;
-    final mirrors =
-        devices.length == 1 ? '1 mirror' : '${devices.length} mirrors';
-    final presence = switch (answering) {
-      0 => 'none answering',
-      final n when n == devices.length => 'all answering',
-      final n => '$n answering',
-    };
     return Text(
-      '$mirrors · $presence',
-      // One line whatever the text scale or window width; the ellipsis is a
-      // backstop, not the expected ending.
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.labelMedium
+      '${devices.length} mirrors · $answering online',
+      style: theme.textTheme.titleSmall
           ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
     );
   }
@@ -602,16 +597,13 @@ ShapeBorder _tileShape(ThemeData theme, Color stroke) {
 /// One device, as a tile: its actual panel, its name, its mode and whether it
 /// is answering right now.
 ///
-/// A mirror that answers on either transport is highlighted — a slight tint
-/// over the card, a hairline, and a filled presence dot — so connected and
-/// absent are one glance apart. The tile packs itself to the width the grid
-/// gave it rather than assuming one shape: a wide tile puts the text beside
-/// the panel, which is height saved on every tile of a phone's single column,
-/// while the narrow tiles of a dense desktop grid keep the panel on top.
+/// Give a single mirror a readable panel. With several mirrors, keep the
+/// list compact unless larger type needs a row of its own.
 class _DeviceTile extends StatelessWidget {
   const _DeviceTile({
     super.key,
     required this.device,
+    required this.featured,
     required this.onOpen,
   });
 
@@ -624,6 +616,7 @@ class _DeviceTile extends StatelessWidget {
   static const double besidePanelWidth = 132;
 
   final MirrorDevice device;
+  final bool featured;
   final VoidCallback onOpen;
 
   @override
@@ -650,7 +643,7 @@ class _DeviceTile extends StatelessWidget {
           // nearly invisible.
           color: online
               ? Color.alphaBlend(
-                  scheme.primary.withValues(alpha: 0.10),
+                  scheme.primary.withValues(alpha: 0.05),
                   theme.cardTheme.color ?? scheme.surfaceContainerLow,
                 )
               : null,
@@ -663,106 +656,112 @@ class _DeviceTile extends StatelessWidget {
           child: InkWell(
             onTap: onOpen,
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: EdgeInsets.all(featured ? 16 : 12),
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  final beside = constraints.maxWidth >= besideBreakpoint;
+                  final beside = !featured &&
+                      constraints.maxWidth >= besideBreakpoint &&
+                      MediaQuery.textScalerOf(context).scale(14) <= 18;
+                  final preview = DevicePreview(
+                    device: device,
+                    height: featured
+                        ? constraints.maxWidth / 2
+                        : beside
+                            ? besidePanelHeight
+                            : panelHeight,
+                  );
+                  final mode = Text(
+                    deviceModeLabel(device),
+                    style: theme.textTheme.bodyMedium,
+                  );
                   final details = Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
+                    children: [
                       Text(
                         device.displayName,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall,
+                        style: featured
+                            ? theme.textTheme.titleLarge
+                            : theme.textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        deviceModeLabel(device),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 6),
-                      // Presence as shape as well as colour: filled for a
-                      // mirror that answers, hollow for one that does not, so
-                      // the tile does not rest on hue alone.
+                      if (!featured) mode,
+                      const SizedBox(height: 4),
                       Row(
-                        children: <Widget>[
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: online ? scheme.primary : null,
-                              border: Border.all(
-                                color: online ? scheme.primary : scheme.outline,
-                                width: 1.5,
-                              ),
-                            ),
+                        children: [
+                          Icon(
+                            online ? Icons.circle : Icons.circle_outlined,
+                            size: 9,
+                            color: online ? scheme.primary : scheme.outline,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
                               deviceStatusText(device),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: online
-                                    ? scheme.onSurface
-                                    : scheme.onSurfaceVariant,
-                              ),
+                              style: theme.textTheme.bodySmall,
                             ),
                           ),
                         ],
                       ),
                       if (device.uploading)
-                        Text(
-                          'Sending picture…',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant),
-                        )
+                        Text('Sending picture…', style: theme.textTheme.bodySmall)
                       else if (stale && frameAt != null)
                         Text(
                           'Last seen ${relativeTime(frameAt)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+                          style: theme.textTheme.bodySmall,
                         ),
                     ],
                   );
-                  final preview = DevicePreview(
-                    device: device,
-                    height: beside ? besidePanelHeight : panelHeight,
-                  );
-                  if (!beside) {
+                  if (featured) {
                     return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        preview,
-                        const SizedBox(height: 12),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         details,
+                        const SizedBox(height: 16),
+                        preview,
+                        const SizedBox(height: 16),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          runSpacing: 8,
+                          children: [
+                            mode,
+                            Text.rich(
+                              const TextSpan(children: [
+                                TextSpan(text: 'Open controls  '),
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Icon(Icons.arrow_forward, size: 18),
+                                ),
+                              ]),
+                              style: theme.textTheme.labelLarge
+                                  ?.copyWith(color: scheme.primary),
+                            ),
+                          ],
+                        ),
                       ],
                     );
                   }
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: besidePanelWidth,
-                        ),
-                        child: preview,
-                      ),
-                      const SizedBox(width: 12),
+                  final info = Row(
+                    children: [
                       Expanded(child: details),
+                      Icon(Icons.chevron_right,
+                          size: 20, color: scheme.onSurfaceVariant),
+                    ],
+                  );
+                  if (!beside) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [preview, const SizedBox(height: 12), info],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      SizedBox(width: besidePanelWidth, child: preview),
+                      const SizedBox(width: 12),
+                      Expanded(child: info),
                     ],
                   );
                 },

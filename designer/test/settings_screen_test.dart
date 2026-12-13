@@ -238,15 +238,41 @@ void main() {
 
     expect(find.text('Connected to Study mirror'), findsOneWidget,
         reason: 'the owner’s name comes from authenticated config, not the scan label');
-    for (final label in <String>[
-      'Push layout',
-      'Configure',
-      'Reboot',
-      'Factory reset',
-      'Disconnect',
-    ]) {
-      expect(find.text(label), findsOneWidget, reason: label);
-    }
+    expect(find.text('Push layout'), findsOneWidget);
+    expect(find.text('Configure'), findsOneWidget);
+    expect(find.text('Disconnect'), findsOneWidget);
+    expect(find.text('Factory reset'), findsNothing);
+    await tester.ensureVisible(find.text('Maintenance'));
+    await tester.tap(find.text('Maintenance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reboot'), findsOneWidget);
+    expect(find.text('Factory reset'), findsOneWidget);
+  });
+
+  testWidgets('setup without a workspace cannot push a default layout',
+      (tester) async {
+    final rig = _Rig();
+    addTearDown(rig.dispose);
+    final device = await rig.pair('REMOTE-A');
+    await tester.pumpWidget(MaterialApp(home: MirrorScreen(device: device)));
+    await tester.pumpAndSettle();
+    expect(find.text('Set up mirror'), findsOneWidget);
+    expect(find.text('Push layout'), findsNothing);
+    expect(find.text('Update unavailable'), findsNothing);
+  });
+
+  testWidgets('reopening setup shows both Wi-Fi and brightness on a live link',
+      (tester) async {
+    final rig = _Rig();
+    addTearDown(rig.dispose);
+    final device = await rig.pair('REMOTE-A');
+    rig.sessionOf(device).hasSettings = true;
+    await tester.pumpWidget(MaterialApp(home: MirrorScreen(device: device)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Studio Wi-Fi'), findsOneWidget);
+    expect(find.text('Change Wi-Fi'), findsOneWidget);
+    expect(tester.widget<Slider>(find.byType(Slider)).value, 181);
   });
 
   testWidgets('the firmware update button follows the Bluetooth link',
@@ -479,13 +505,25 @@ class _FakeSession extends Fake implements BleSession {
   @override
   Future<String> getConfigRaw() async => 'config ${jsonEncode({'name': name})}';
 
-  // The device page reads these once when it opens on a live link; firmware
-  // without the commands answers null and the controls stay hidden.
-  @override
-  Future<BleBrightness?> getBrightness() async => null;
+  // Like the BLE status stream, overlapping reads receive the same first
+  // reply. A read expecting a different type cannot decode that reply.
+  bool hasSettings = false;
+  Future<Object>? _reply;
+
+  Future<T?> _read<T extends Object>(T value) async {
+    if (!hasSettings) return null;
+    final reply = await (_reply ??= Future<Object>.value(value));
+    _reply = null;
+    return reply is T ? reply : null;
+  }
 
   @override
-  Future<BleWifiStatus?> getWifi() async => null;
+  Future<BleBrightness?> getBrightness() =>
+      _read(const BleBrightness(value: 181, auto: false));
+
+  @override
+  Future<BleWifiStatus?> getWifi() => _read(const BleWifiStatus(
+      saved: true, ssid: 'Studio Wi-Fi', ip: '192.0.2.1', connected: true));
 
   @override
   Future<void> close() async {}

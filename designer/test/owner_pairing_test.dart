@@ -75,8 +75,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Watch the mirror.'), findsOneWidget);
     final scan = find.ancestor(of: find.text('Scan'),
-        matching: find.byWidgetPredicate((w) => w is TextButton));
-    expect(tester.widget<TextButton>(scan).onPressed, isNull);
+        matching: find.byWidgetPredicate((w) => w is FilledButton));
+    expect(tester.widget<FilledButton>(scan).onPressed, isNull);
     expect(find.text('Replace owner credentials?'), findsNothing);
     bond.completeError(OwnerAccessException.pairingInterrupted);
     await tester.pumpAndSettle();

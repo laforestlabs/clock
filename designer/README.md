@@ -10,15 +10,18 @@ show real work without a timed splash delay; reduced-motion settings replace
 the animated progress indicator with a static waiting symbol.
 
 The app opens on **Devices**, without loading the native simulator. Tiles show
-actual framebuffer snapshots from each mirror. Offline devices remain selectable,
+actual framebuffer snapshots from each mirror. A single mirror gets a large
+preview; tap anywhere on its card to open the controls. Multiple mirrors use
+compact tiles with an online count. Offline devices remain selectable,
 with a timestamped last-known preview. A mirror that is answering now is
 highlighted — a tint over the card, a hairline and a filled status dot — while an
 absent one stays plain with a hollow dot, and the status line names the paths
 that are actually up: `Wi-Fi`, `Bluetooth`, or `Offline`. The first render orders
 the tiles by how recently each mirror answered, most recent first, and that order
 is fixed: a later poll never reshuffles a grid the owner is tapping. Discover
-nearby addresses by Wi-Fi, manual host or Bluetooth; discovery does not grant
-access. Select **Add device → Scan**, then the nearby mirror. With the board
+paired mirrors with **Add device → Find paired mirrors**, or expand **Enter an
+address manually**. An address does not grant access. For a new mirror, select
+**Add device → Scan**, then the nearby mirror. With the board
 running, hold **BOOT** for 3 seconds and release. Enter the panel’s **BT PIN** in
 Android and its separate **CHECK** in the app. A second phone may be enrolled
 the same way; each is a full owner. Do not approve a new bond without the PIN.
@@ -53,9 +56,11 @@ settings. Opening its page or clock editor changes nothing on the panel. Actions
 stay bound to that mirror. Older unpaired firmware is locked: migrate using
 the [trusted USB instructions](../firmware/README.md#upgrading-an-existing-mirror-by-usb).
 **Pairing help** in Add device explains lost-phone revocation and re-enrollment.
-The device page keeps mode actions visible in compact cards; the info buttons
-expand explanations without hiding connection or capability warnings. Landscape
-and desktop windows place the preview beside its status and the modes in a row.
+The highlighted card shows what’s on the panel. During a game, the clock or
+picture card tells you which display will return. Tap the info icon for details.
+**Device settings → Mirror setup** groups brightness, network and clock settings.
+Expand **Maintenance** there to reboot or factory reset. **Push layout** is
+available from the clock editor’s mirror controls, not from setup.
 
 **Games** uses compact thumbnail-and-title tiles in both the device gamepad and
 local simulator. Select a tile to see its description and controls once, beside

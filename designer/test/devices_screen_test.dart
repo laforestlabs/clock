@@ -633,12 +633,11 @@ void main() {
     expect(find.text('Offline'), findsOneWidget);
     expect(find.textContaining('Last seen'), findsOneWidget);
 
-    // An offline tile is still selectable: its page is inspectable, with the
-    // controls that would change the display still on it.
+    // The editor remains available, but a cached clock is not a live one.
     await tester.tap(find.text('Hall mirror'));
     await settleRoute(tester);
-    expect(
-        find.widgetWithText(FilledButton, 'Use smart clock'), findsOneWidget);
+    expect(find.text('Edit clock'), findsOneWidget);
+    expect(find.text('Showing now'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -675,13 +674,10 @@ void main() {
     // disabled control with live ones under it.
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pump();
-    expect(find.text('Saved picture · showing now'), findsOneWidget,
-        reason: 'the page still knows what the device last saved');
-    final showSaved = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, 'Show saved picture'),
-    );
-    expect(showSaved.onPressed, isNull,
-        reason: 'the saved picture cannot be recalled onto an absent mirror');
+    expect(find.text('Last saved display'), findsOneWidget);
+    expect(find.text('Showing now'), findsNothing);
+    expect(find.text('Show saved picture'), findsNothing,
+        reason: 'the saved picture is already selected');
     final choose = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Choose picture'),
     );
@@ -695,8 +691,8 @@ void main() {
         reason: 'opening the page is read-only');
   });
 
-  // The page exists for three actions — put the clock on the panel, start a
-  // game, choose a picture. On the phone the app is used on, all three have to
+  // The page exists for three actions — edit the clock, play a game,
+  // choose a picture. On the phone the app is used on, all three have to
   // be on screen without scrolling: a page that pushes them under the fold may
   // as well not have them.
   testWidgets('the device page keeps its three actions on a phone screen',
@@ -714,8 +710,8 @@ void main() {
 
     final screen = tester.getRect(find.byType(DeviceScreen));
     for (final label in <String>[
-      'Use smart clock',
-      'Start a game',
+      'Edit clock',
+      'Pair to play',
       'Choose picture',
     ]) {
       final action = find.widgetWithText(FilledButton, label);
@@ -723,9 +719,47 @@ void main() {
       expect(tester.getRect(action).bottom, lessThanOrEqualTo(screen.bottom),
           reason: '$label is not below the fold of a phone screen');
     }
-    expect(find.widgetWithText(OutlinedButton, 'Reconnect'), findsOneWidget);
+    expect(find.text('Use smart clock'), findsNothing);
+    expect(find.text('Reconnect'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final base in [DisplayMode.clock, DisplayMode.picture]) {
+    testWidgets('a game overrides the saved ${base.name} until it stops',
+        (tester) async {
+      final dashboard = _Dashboard();
+      addTearDown(dashboard.registry.dispose);
+      await loadRegistry(tester, dashboard.registry);
+      final lan = dashboard.lanAt('127.0.0.1:8080');
+      late MirrorDevice device;
+      await tester.runAsync(() async {
+        device = await _addDevice(dashboard,
+            host: '127.0.0.1', port: 8080, mode: DisplayMode.games,
+            baseMode: base, pictureReady: true);
+      });
+      lan.frameBody = () => _frame(mode: DisplayMode.games);
+      await pumpHome(tester, dashboard.registry, size: const Size(412, 732));
+      await tester.tap(find.text('Hall mirror'));
+      await settleRoute(tester);
+      final savedCard = find.ancestor(
+        of: find.text(base == DisplayMode.clock ? 'Smart clock' : 'Picture display'),
+        matching: find.byType(Card),
+      );
+      expect(find.descendant(of: savedCard, matching: find.text('Returns after the game')),
+          findsOneWidget);
+      expect(find.text('Showing now'), findsNothing);
+      expect(find.text('Playing now'), findsOneWidget);
+
+      lan.statusBody = () => _status(mode: base, baseMode: base, pictureReady: true);
+      lan.frameBody = () => _frame(mode: base, sequence: 8);
+      await tester.runAsync(() => dashboard.registry.refresh(device, includeFrame: true));
+      await tester.pump();
+      expect(find.descendant(of: savedCard, matching: find.text('Showing now')),
+          findsOneWidget);
+      expect(find.text('Playing now'), findsNothing);
+      expect(lan.modeCalls, 0);
+    });
+  }
 
   // A window with room spends it on width rather than height: the three cards
   // share one row instead of stacking, so a desktop page stops growing down
@@ -746,7 +780,7 @@ void main() {
 
     // One info control per card, and the three cards start at the same height:
     // they share a row instead of stacking.
-    final controls = find.byTooltip('What this does');
+    final controls = find.byTooltip(RegExp('^About '));
     expect(controls, findsNWidgets(3), reason: 'one control per display card');
     Rect card(String title) => tester.getRect(find
         .ancestor(
@@ -790,49 +824,42 @@ void main() {
     await settleRoute(tester);
 
     const explanation =
-        'The clock the mirror falls back to when no game is running.';
-    expect(find.text('Saved display · showing now'), findsOneWidget,
+        'Edit your clock layout or switch to it without losing your saved picture.';
+    expect(find.text('Showing now'), findsOneWidget,
         reason: 'the state is on screen without asking');
     expect(find.text(explanation), findsNothing,
         reason: 'the explanation is not permanent page height');
 
-    await tester.tap(find.byTooltip('What this does').first);
+    await tester.tap(find.byTooltip('About Smart clock'));
     await tester.pump();
     expect(find.text(explanation), findsOneWidget,
         reason: 'the info control opens the explanation');
 
-    await tester.tap(find.byTooltip('Hide what this does'));
+    await tester.tap(find.byTooltip('Hide Smart clock information'));
     await tester.pump();
     expect(find.text(explanation), findsNothing, reason: 'and closes it again');
   });
 
-  // A tile gets whatever width the grid gives it. In a phone's single column
-  // that is room for the text beside the panel, which keeps the card short and
-  // spends less vertical space per device; the dense tiles of a desktop grid
-  // are too narrow for that and keep the panel above the text.
-  testWidgets('a tile packs its text beside the panel when it has the width',
+  testWidgets('one mirror gets a readable preview, a list keeps compact rows',
       (tester) async {
     final dashboard = _Dashboard();
     addTearDown(dashboard.registry.dispose);
     await loadRegistry(tester, dashboard.registry);
-    await tester.runAsync(() async {
-      await _addDevice(dashboard, host: '127.0.0.1', port: 8080);
-    });
-
+    await tester.runAsync(() => _addDevice(dashboard, host: '127.0.0.1', port: 8080));
     await pumpHome(tester, dashboard.registry, size: const Size(360, 800));
-    final phonePanel = tester.getRect(find.byType(DevicePreview));
-    final phoneName = tester.getRect(find.text('Hall mirror'));
-    expect(phoneName.left, greaterThanOrEqualTo(phonePanel.right),
-        reason: 'a one-column phone tile puts the text beside the panel');
-    expect(phoneName.top, lessThan(phonePanel.bottom),
-        reason: 'the text shares the panel row rather than starting under it');
-    expect(tester.takeException(), isNull);
+    final single = tester.getRect(find.byType(DevicePreview));
+    expect(single.height, greaterThan(130));
+    expect(single.top, greaterThan(tester.getRect(find.text('Hall mirror')).bottom));
 
-    await pumpHome(tester, dashboard.registry, size: const Size(1280, 800));
-    final gridPanel = tester.getRect(find.byType(DevicePreview));
-    final gridName = tester.getRect(find.text('Hall mirror'));
-    expect(gridName.top, greaterThanOrEqualTo(gridPanel.bottom),
-        reason: 'a narrow grid tile keeps the panel above the text');
+    await tester.runAsync(() => _addDevice(dashboard, host: '127.0.0.1',
+        port: 8081, name: 'Second mirror', id: 'aaaa00000002'));
+    await tester.pump();
+    final panel = tester.getRect(find.byType(DevicePreview).first);
+    final name = tester.getRect(find.text('Hall mirror'));
+    expect(name.left, greaterThanOrEqualTo(panel.right));
+    expect(name.top, lessThan(panel.bottom));
+    expect(panel.height, lessThan(single.height));
+    expect(find.text('Second mirror').hitTestable(), findsOneWidget);
   });
 
   testWidgets('clock preview credits follow the captured frame, not the mode setting',
@@ -904,7 +931,7 @@ void main() {
     await pumpHome(tester, dashboard.registry);
     await tester.tap(find.text('Hall mirror'));
     await settleRoute(tester);
-    expect(find.widgetWithText(FilledButton, 'Use smart clock'), findsOneWidget,
+    expect(find.text('Edit clock'), findsOneWidget,
         reason: 'the device page is open');
     expect(_isMirrorGreen(await _paintedPreviewCentre(tester)), isFalse,
         reason: 'nothing from the mirror has been painted on the page yet');
@@ -1192,8 +1219,15 @@ void main() {
     await settleRoute(tester);
     expect(find.byType(AddDeviceScreen), findsOneWidget);
 
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Scan'));
+    await settleRoute(tester);
+    expect(find.textContaining('No mirrors found'), findsOneWidget);
+    await tester.tap(find.text('Enter an address manually'));
+    await settleRoute(tester);
     await tester.enterText(find.byType(TextField).first, '127.0.0.1');
-    await tester.tap(find.widgetWithText(FilledButton, 'Add address'));
+    await tester.ensureVisible(find.text('Add address'));
+    await tester.tap(find.text('Add address'));
     await settleRoute(tester);
     await settleRoute(tester);
 
@@ -1202,7 +1236,7 @@ void main() {
         reason: 'entering an address cannot establish ownership');
     expect(dashboard.registry.devices.single.port, 443);
     expect(find.byType(DeviceScreen), findsOneWidget);
-    expect(find.byTooltip('Connect Bluetooth'), findsOneWidget,
+    expect(find.text('Connect Bluetooth'), findsOneWidget,
         reason: 'an address-only tile still needs physical pairing');
     expect(find.text('Use smart clock'), findsNothing);
     expect(dashboard.lans, isEmpty, reason: 'the address was never contacted');
@@ -1427,7 +1461,7 @@ void main() {
 
     await tester.tap(find.text('Hall mirror'));
     await settleRoute(tester);
-    expect(find.text('Use smart clock'), findsOneWidget);
+    expect(find.text('Edit clock'), findsOneWidget);
     expect(tester.takeException(), isNull,
         reason: 'the device page fits a phone at 1.5x text');
   });
@@ -1458,6 +1492,11 @@ void main() {
 
     expect(find.text('Bluetooth · Preview needs Wi-Fi'), findsOneWidget,
         reason: 'a Bluetooth link cannot serve previews');
+    await tester.tap(find.byType(DevicePreview));
+    await settleRoute(tester);
+    expect(find.text('Connect to Wi-Fi to upload a picture.'), findsOneWidget);
+    expect(tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Choose picture')).onPressed, isNull);
   });
 
   testWidgets('a remembered Bluetooth mirror is linked by the dashboard alone',

@@ -40,12 +40,14 @@ import 'wifi_setup_form.dart';
 class MirrorScreen extends StatefulWidget {
   const MirrorScreen({
     super.key,
-    required this.controller,
+    this.controller,
     required this.device,
     this.simplified = false,
   });
 
-  final DesignerController controller;
+  /// Only an open workspace has an edited layout to send. Setup must never
+  /// offer to push a freshly initialized controller's default layout.
+  final DesignerController? controller;
 
   /// The device this screen controls. Its own connection is the Bluetooth
   /// link used, and its endpoint the only LAN address, so every action here
@@ -60,7 +62,6 @@ class MirrorScreen extends StatefulWidget {
 }
 
 class _MirrorScreenState extends State<MirrorScreen> {
-  DesignerController get _c => widget.controller;
   MirrorDevice get _device => widget.device;
   MirrorDevices get _devices => widget.device.owner;
   MirrorConnection get _connection => widget.device.connection;
@@ -99,11 +100,11 @@ class _MirrorScreenState extends State<MirrorScreen> {
   void initState() {
     super.initState();
     if (_connection.session != null) {
-      // Re-entering with a live session: refresh the brightness slider and
-      // the WiFi control from the device instead of waiting for a new connect.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _loadBrightness();
-        _loadWifi();
+      // These reads share one untagged BLE reply stream. Finish one before
+      // subscribing to the next, including on firmware that replies "unknown".
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _loadWifi();
+        if (mounted && !widget.simplified) await _loadBrightness();
       });
     }
     if (widget.simplified) _loadBundledVersion();
@@ -198,7 +199,7 @@ class _MirrorScreenState extends State<MirrorScreen> {
     });
     await _loadWifi();
     await _maybeRunSetup();
-    await _loadBrightness();
+    if (mounted && !widget.simplified) await _loadBrightness();
   }
 
   /// Read the live brightness once so the slider starts at the truth. A
@@ -391,29 +392,21 @@ class _MirrorScreenState extends State<MirrorScreen> {
     }
   }
 
-  /// A layout whose canvas differs from the mirror's panel would render
-  /// clipped or rejected on the device. Block the push and point at a fix.
-  void _toastSizeMismatch(int w, int h) {
-    _toast('Not pushed: this layout is ${_c.doc.width}x${_c.doc.height}, '
-        'but your mirror is ${w}x$h. Open a ${w}x$h layout or resize the '
-        'canvas.');
-  }
-
-  /// Push the workspace's layout to this device. The registry picks the
-  /// transport (a live Bluetooth session first, otherwise the device's own
-  /// endpoint) and refreshes the record from the device's answer.
-  Future<void> _pushLayout() async {
+  Future<void> _pushLayout(DesignerController controller) async {
     final width = _connection.panelWidth;
     final height = _connection.panelHeight;
+    final doc = controller.doc;
     if (width > 0 &&
         height > 0 &&
-        (_c.doc.width != width || _c.doc.height != height)) {
-      _toastSizeMismatch(width, height);
+        (doc.width != width || doc.height != height)) {
+      _toast('Not pushed: this layout is ${doc.width}x${doc.height}, '
+          'but your mirror is ${width}x$height. Open a ${width}x$height '
+          'layout or resize the canvas.');
       return;
     }
     setState(() => _bleBusy = true);
     try {
-      await _devices.sendLayout(_device, _c.exportJson());
+      await _devices.sendLayout(_device, controller.exportJson());
       if (mounted) _toast('Layout sent to ${_device.displayName}');
     } catch (e) {
       _handleError(e, 'push layout');
@@ -665,12 +658,35 @@ class _MirrorScreenState extends State<MirrorScreen> {
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(16),
           children: <Widget>[
-            _sectionTitle('Bluetooth'),
             _buildBleSection(),
-            if (!widget.simplified) ...<Widget>[
-              const SizedBox(height: 24),
+            if (!widget.simplified) ...[
+              const SizedBox(height: 20),
               _sectionTitle('On this network'),
               _buildLanSection(),
+              if (_connection.session != null) ...[
+                const SizedBox(height: 12),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Maintenance'),
+                  subtitle: const Text('Reboot or reset this mirror'),
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.restart_alt),
+                      title: const Text('Reboot'),
+                      enabled: !_bleBusy,
+                      onTap: _rebootBle,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.delete_forever_outlined),
+                      title: const Text('Factory reset'),
+                      textColor: Theme.of(context).colorScheme.error,
+                      iconColor: Theme.of(context).colorScheme.error,
+                      enabled: !_bleBusy,
+                      onTap: _factoryResetBle,
+                    ),
+                  ],
+                ),
+              ],
             ],
           ],
         ),
@@ -698,7 +714,7 @@ class _MirrorScreenState extends State<MirrorScreen> {
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 12),
-          Text('Connecting to ${_device.displayName}...'),
+          Expanded(child: Text('Connecting to ${_device.displayName}…')),
         ],
       );
     }
@@ -721,13 +737,15 @@ class _MirrorScreenState extends State<MirrorScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(message, style: const TextStyle(color: Colors.grey)),
+        _sectionTitle('Bluetooth'),
+        Text(message, style: Theme.of(context).textTheme.bodyMedium),
         TextButton.icon(onPressed: () => showOwnerPairingHelp(context),
             icon: const Icon(Icons.help_outline), label: const Text('Pairing help')),
         if (_device.bleId != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Row(
+            child: Wrap(
+              spacing: 8,
               children: <Widget>[
                 OutlinedButton.icon(
                   onPressed: _bleBusy ? null : _connectDevice,
@@ -736,13 +754,11 @@ class _MirrorScreenState extends State<MirrorScreen> {
                       ? 'Retry'
                       : 'Connect'),
                 ),
-                if (_blePermissionPermanent) ...<Widget>[
-                  const SizedBox(width: 8),
+                if (_blePermissionPermanent)
                   const TextButton(
                     onPressed: openAppSettings,
                     child: Text('Open settings'),
                   ),
-                ],
               ],
             ),
           ),
@@ -753,158 +769,156 @@ class _MirrorScreenState extends State<MirrorScreen> {
   /// The controls that need a live Bluetooth session. Every one of them
   /// talks over this device's own link.
   Widget _buildConnected() {
-    final connection = _connection;
-    final pong = connection.pong;
+    final theme = Theme.of(context);
+    final pong = _connection.pong;
+    final wifi = _wifi;
+    final controller = widget.controller;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text('Connected to ${_device.displayName}'),
-        if (!widget.simplified && pong != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'v${pong.version}  IP ${pong.ip}  layout ${pong.layout} '
-              '(${pong.width}x${pong.height})',
-              style: const TextStyle(color: Colors.grey),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.bluetooth_connected, color: theme.colorScheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Connected to ${_device.displayName}',
+                  style: theme.textTheme.titleSmall),
             ),
-          ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: <Widget>[
-            FilledButton.icon(
-              onPressed: _bleBusy ? null : _pushLayout,
-              icon: const Icon(Icons.send, size: 18),
-              label: const Text('Push layout'),
-            ),
-            OutlinedButton.icon(
-              onPressed: (_bleBusy || _otaBusy || _bundled == null)
-                  ? null
-                  : _updateFirmwareLatest,
-              icon: const Icon(Icons.system_update, size: 18),
-              label: Text(_bundled == null
-                  ? 'Update unavailable'
-                  : 'Update to latest (v${_bundled!.version})'),
-            ),
-            if (!widget.simplified) ...<Widget>[
-              OutlinedButton.icon(
-                onPressed: _bleBusy ? null : _configure,
-                icon: const Icon(Icons.tune, size: 18),
-                label: const Text('Configure'),
-              ),
-              TextButton.icon(
-                onPressed: _bleBusy ? null : _rebootBle,
-                icon: const Icon(Icons.restart_alt, size: 18),
-                label: const Text('Reboot'),
-              ),
-              FilledButton.icon(
-                onPressed: _bleBusy ? null : _factoryResetBle,
-                style: FilledButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.error,
-                  foregroundColor: Theme.of(context).colorScheme.onError,
-                ),
-                icon: const Icon(Icons.delete_forever_outlined, size: 18),
-                label: const Text('Factory reset'),
-              ),
-            ],
             TextButton(
-              onPressed: _disconnectBle,
+              onPressed: _bleBusy ? null : _disconnectBle,
               child: const Text('Disconnect'),
             ),
           ],
         ),
-        // WiFi: shown whenever the mirror answered "get wifi", in every
-        // view. Setting up or changing the network is a normal owner task,
-        // not a developer-only one. A fresh mirror gets a prominent "Set up
-        // WiFi" call to action; a configured one offers Change / Forget.
-        if (_wifi != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: _wifi!.saved
-                ? Row(
-                    children: <Widget>[
-                      const Icon(Icons.wifi, size: 18),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _wifi!.connected
-                              ? '${_wifi!.ssid} (${_wifi!.ip})'
-                              : _wifi!.ssid,
-                          style: const TextStyle(color: Colors.grey),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _bleBusy ? null : _wifiSetup,
-                        child: const Text('Change'),
-                      ),
-                      TextButton(
-                        onPressed: _bleBusy ? null : _wifiForget,
-                        child: const Text('Forget'),
-                      ),
-                      // The trimmed phone view has no Configure dialog, so
-                      // the walkthrough is its only setup surface: rerun it
-                      // here to revisit location and time & units later.
-                      if (widget.simplified)
-                        TextButton(
-                          onPressed: _bleBusy
-                              ? null
-                              : () => _runSetup(includeWifi: false),
-                          child: const Text('Set up'),
-                        ),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const Text('WiFi not set up',
-                          style: TextStyle(color: Colors.orange)),
-                      const SizedBox(height: 4),
-                      FilledButton.icon(
-                        onPressed: _bleBusy
-                            ? null
-                            : () => _runSetup(includeWifi: true),
-                        icon: const Icon(Icons.wifi_find, size: 18),
-                        label: const Text('Set up WiFi'),
-                      ),
-                    ],
-                  ),
+        if (!widget.simplified && pong != null)
+          Text(
+            'v${pong.version}  ·  ${pong.ip}  ·  ${pong.layout} '
+            '(${pong.width}×${pong.height})',
+            style: theme.textTheme.bodySmall,
           ),
-
-        // Brightness is only shown once the mirror answered "get
-        // brightness"; old firmware hides the whole control.
-        if (!widget.simplified && _brightness != null)
+        if (controller != null || widget.simplified)
           Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              children: <Widget>[
-                const Text('Brightness'),
-                Expanded(
-                  child: Slider(
-                    value: (_brightness ?? 0).clamp(0, 255).toDouble(),
-                    min: 0,
-                    max: 255,
-                    divisions: 255,
-                    label: '$_brightness',
-                    // The layout owns brightness in auto mode; dragging is
-                    // what takes manual control.
-                    onChanged: _bleBusy || _brightnessAuto
-                        ? null
-                        : (v) => setState(() => _brightness = v.round()),
-                    onChangeEnd: _bleBusy || _brightnessAuto
-                        ? null
-                        : (v) => _sendBrightness(v.round()),
+            padding: const EdgeInsets.only(top: 12),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (controller != null)
+                  FilledButton.icon(
+                    onPressed: _bleBusy ? null : () => _pushLayout(controller),
+                    icon: const Icon(Icons.send, size: 18),
+                    label: const Text('Push layout'),
                   ),
-                ),
-                Text('${_brightness ?? 0}/255'),
-                const SizedBox(width: 8),
-                Switch(
-                  value: _brightnessAuto,
-                  onChanged: _bleBusy ? null : _setBrightnessAuto,
-                ),
-                const Text('Auto'),
+                if (widget.simplified)
+                  OutlinedButton.icon(
+                    onPressed: _bleBusy || _otaBusy || _bundled == null
+                        ? null
+                        : _updateFirmwareLatest,
+                    icon: const Icon(Icons.system_update, size: 18),
+                    label: Text(_bundled == null
+                        ? 'Update unavailable'
+                        : 'Update to latest (v${_bundled!.version})'),
+                  ),
               ],
             ),
           ),
+        if (!widget.simplified && _brightness != null) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Brightness', style: theme.textTheme.titleMedium),
+                      ),
+                      const Text('Auto'),
+                      const SizedBox(width: 8),
+                      Switch(
+                        value: _brightnessAuto,
+                        onChanged: _bleBusy ? null : _setBrightnessAuto,
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Slider(
+                          value: _brightness!.clamp(0, 255).toDouble(),
+                          min: 0,
+                          max: 255,
+                          divisions: 255,
+                          label: '$_brightness',
+                          onChanged: _bleBusy || _brightnessAuto
+                              ? null
+                              : (v) => setState(() => _brightness = v.round()),
+                          onChangeEnd: _bleBusy || _brightnessAuto
+                              ? null
+                              : (v) => _sendBrightness(v.round()),
+                        ),
+                      ),
+                      Text('$_brightness/255'),
+                    ],
+                  ),
+                  if (_brightnessAuto)
+                    Text('Brightness follows the clock layout.',
+                        style: theme.textTheme.bodySmall),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.settings_remote),
+                title: Text(wifi?.saved == false ? 'Set up Wi-Fi' : 'Set up mirror'),
+                subtitle: const Text('Name, location, time and units'),
+                trailing: const Icon(Icons.chevron_right),
+                enabled: !_bleBusy,
+                onTap: () => _runSetup(includeWifi: wifi?.saved == false),
+              ),
+              if (!widget.simplified)
+                ListTile(
+                  leading: const Icon(Icons.tune),
+                  title: const Text('Configure'),
+                  subtitle: const Text('Edit clock and weather settings'),
+                  trailing: const Icon(Icons.chevron_right),
+                  enabled: !_bleBusy,
+                  onTap: _configure,
+                ),
+              if (wifi != null && wifi.saved) ...[
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.wifi),
+                  title: Text(wifi.ssid),
+                  subtitle: Text(wifi.connected ? wifi.ip : 'Not connected'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Wrap(
+                    spacing: 12,
+                    children: [
+                      TextButton(
+                        onPressed: _bleBusy ? null : _wifiSetup,
+                        child: const Text('Change Wi-Fi'),
+                      ),
+                      TextButton(
+                        onPressed: _bleBusy ? null : _wifiForget,
+                        child: const Text('Forget network'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -938,19 +952,13 @@ class _MirrorScreenState extends State<MirrorScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text(endpoint, style: const TextStyle(color: Colors.grey)),
+        Text(endpoint),
         const SizedBox(height: 4),
-        Text(statusText, style: const TextStyle(color: Colors.grey)),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: <Widget>[
-            OutlinedButton.icon(
-              onPressed: _otaBusy ? null : _refreshDevice,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Refresh'),
-            ),
-          ],
+        Text(statusText, style: Theme.of(context).textTheme.bodySmall),
+        TextButton.icon(
+          onPressed: _otaBusy ? null : _refreshDevice,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Refresh'),
         ),
       ],
     );

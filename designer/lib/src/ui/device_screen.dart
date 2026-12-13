@@ -301,8 +301,7 @@ class _DeviceScreenState extends State<DeviceScreen>
 
   /// Whether a display change has somewhere to go right now: a live Bluetooth
   /// session, or a Wi-Fi endpoint that has answered.
-  bool get _canMutate =>
-      _device.connection.session != null || _device.lanReachable;
+  bool get _canMutate => deviceIsOnline(_device);
 
   /// Whether a picture upload has somewhere to go: image bytes travel over
   /// Wi-Fi only.
@@ -332,7 +331,7 @@ class _DeviceScreenState extends State<DeviceScreen>
 
   Future<void> _reconnect() async {
     try {
-      if (_device.bleId != null) {
+      if (_device.bleId != null && !_device.bleConnected) {
         await widget.devices.connect(_device);
       }
       await widget.devices.refresh(_device, includeFrame: true);
@@ -486,7 +485,11 @@ class _DeviceScreenState extends State<DeviceScreen>
           icon: const Icon(Icons.arrow_back),
           onPressed: () => unawaited(Navigator.maybePop(context)),
         ),
-        title: Text(_device.displayName, overflow: TextOverflow.ellipsis),
+        title: ListenableBuilder(
+          listenable: _device,
+          builder: (_, __) =>
+              Text(_device.displayName, overflow: TextOverflow.ellipsis),
+        ),
         actions: <Widget>[
           IconButton(
             tooltip: 'Pairing help',
@@ -539,6 +542,11 @@ class _DeviceScreenState extends State<DeviceScreen>
                   const SizedBox(height: 12),
                   _pictureCard(),
                 ],
+                if (_device.frame?.mode == DisplayMode.clock)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 16),
+                    child: ClockDataCredits(),
+                  ),
               ],
             );
           },
@@ -569,15 +577,11 @@ class _DeviceScreenState extends State<DeviceScreen>
         onShow: () => unawaited(_setMode(DisplayMode.picture)),
       );
 
-  /// Let the preview share a row with connection controls when they fit.
-  /// Source links get the full width below it rather than pushing the three
-  /// display actions off an ordinary phone screen.
-  ///
-  /// Device settings is deliberately not repeated here: it is in the app bar,
-  /// where it does not cost the page a card.
   Widget _header(BuildContext context, {required bool sideBySide}) {
     final theme = Theme.of(context);
     final device = _device;
+    final online = deviceIsOnline(device);
+    final needsPairing = device.id == null;
     final preview = DevicePreview(
       device: device,
       height: previewHeight,
@@ -590,10 +594,14 @@ class _DeviceScreenState extends State<DeviceScreen>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: detailAlign,
       children: <Widget>[
+        if (online)
+          Text('Connected',
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(color: theme.colorScheme.primary)),
         Text(
-          deviceStatusText(device),
+          needsPairing ? 'Pair to control this mirror' : deviceStatusText(device),
           textAlign: sideBySide ? TextAlign.start : TextAlign.center,
-          style: theme.textTheme.titleSmall,
+          style: online ? theme.textTheme.bodySmall : theme.textTheme.titleMedium,
         ),
         if (devicePreviewIsStale(device) && device.frameAt != null)
           Text(
@@ -608,28 +616,35 @@ class _DeviceScreenState extends State<DeviceScreen>
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.error),
           ),
-        const SizedBox(height: 8),
-        Wrap(
-          alignment: actionAlign,
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            OutlinedButton.icon(
-              onPressed: () => unawaited(_reconnect()),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Reconnect'),
-            ),
-            // A tooltip rather than a second wide button: two labelled buttons
-            // of this length do not fit a phone, and the row they wrap into
-            // costs the page more height than the Bluetooth action is worth.
-            if (!device.bleConnected && !device.bleConnecting)
-              IconButton.outlined(
-                tooltip: device.bleId == null ? 'Connect Bluetooth' : 'Pair this phone again',
-                icon: const Icon(Icons.bluetooth_searching),
-                onPressed: () => unawaited(_pair()),
-              ),
-          ],
-        ),
+        if (!device.bleConnecting)
+          Wrap(
+            alignment: actionAlign,
+            spacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (!needsPairing)
+                TextButton.icon(
+                  onPressed: () => unawaited(_reconnect()),
+                  icon: const Icon(Icons.refresh, size: 18),
+                  label: Text(device.bleConnected && device.lanReachable
+                      ? 'Refresh'
+                      : 'Reconnect'),
+                ),
+              if (needsPairing)
+                FilledButton(
+                  onPressed: () => unawaited(_pair()),
+                  child: const Text('Connect Bluetooth'),
+                )
+              else if (!device.bleConnected)
+                IconButton(
+                  tooltip: device.bleId == null
+                      ? 'Connect Bluetooth'
+                      : 'Pair this phone again',
+                  icon: const Icon(Icons.bluetooth_searching),
+                  onPressed: () => unawaited(_pair()),
+                ),
+            ],
+          ),
       ],
     );
     return Column(
@@ -653,14 +668,17 @@ class _DeviceScreenState extends State<DeviceScreen>
           const SizedBox(height: 8),
           details,
         ],
-        if (device.frame?.mode == DisplayMode.clock)
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
-            child: ClockDataCredits(),
-          ),
       ],
     );
   }
+}
+
+/// A saved choice survives a game and a disconnect. Neither proves that
+/// the mirror is displaying it now.
+String _savedModeState(MirrorDevice device, DisplayMode mode) {
+  if (!deviceIsOnline(device)) return 'Last saved display';
+  if (device.gamesRunning) return 'Returns after the game';
+  return device.mode == mode ? 'Showing now' : 'Saved display';
 }
 
 /// The saved smart-clock display: choose it, or edit it.
@@ -683,39 +701,46 @@ class _SmartClockCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final known = deviceCapabilityKnown(device);
     final offered = known && device.supportsDisplay;
-    final showing = device.baseMode == DisplayMode.clock;
+    final saved = device.baseMode == DisplayMode.clock;
     final String state;
     final String explanation;
     if (!known) {
-      state = 'Not known right now';
-      explanation = 'This mirror has not answered yet. The clock editor still '
-          'works; the saved display it changes is read from the device.';
+      state = 'Waiting for mirror';
+      explanation = 'You can open the editor while the mirror is offline.';
     } else if (!offered) {
-      state = 'Not offered by this firmware';
-      explanation = 'This firmware has no saved display. The clock editor '
-          'still pushes a layout, which is how it always worked.';
+      state = 'Layout editor only';
+      explanation = 'This firmware accepts clock layouts but cannot switch '
+          'between saved displays.';
     } else {
-      state = showing ? 'Saved display · showing now' : 'Saved display';
-      explanation =
-          'The clock the mirror falls back to when no game is running.';
+      state = saved
+          ? _savedModeState(device, DisplayMode.clock)
+          : 'Time, weather and widgets';
+      explanation = 'Edit your clock layout or switch to it without losing '
+          'your saved picture.';
     }
     return _ModeCard(
       icon: Icons.schedule,
       title: 'Smart clock',
       state: state,
+      active: deviceIsOnline(device) && device.mode == DisplayMode.clock,
       explanation: explanation,
       actions: <Widget>[
-        if (offered)
-          FilledButton(
-            onPressed: busy || showing || !canMutate ? null : onUseClock,
+        if (offered && !saved) ...[
+          FilledButton.tonal(
+            onPressed: busy || !canMutate ? null : onUseClock,
             child: const Text('Use smart clock'),
           ),
-        OutlinedButton(
-          onPressed: onEditClock,
-          child: const Text('Edit clock'),
-        ),
+          OutlinedButton(
+            onPressed: onEditClock,
+            child: const Text('Edit clock'),
+          ),
+        ] else
+          FilledButton(
+            onPressed: onEditClock,
+            child: const Text('Edit clock'),
+          ),
       ],
-      hint: _mutationHint(device, canMutate),
+      hint: offered && !saved ? _mutationHint(device, canMutate) : null,
     );
   }
 }
@@ -729,24 +754,30 @@ class _GamesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = device.gamesRunning
-        ? 'Running now'
-        : (device.bleId == null ? 'Not paired over Bluetooth' : 'Ready');
+    final running = deviceIsOnline(device) && device.gamesRunning;
+    final state = running
+        ? 'Playing now'
+        : device.bleConnected
+            ? 'Ready to play'
+            : device.bleId == null
+                ? 'Pair over Bluetooth to play'
+                : 'Connect over Bluetooth to play';
     return _ModeCard(
       icon: Icons.sports_esports,
       title: 'Games',
       state: state,
+      active: running,
       explanation: 'A game takes over the panel until it is stopped, then the '
           'saved display comes back. Games run over Bluetooth.',
       actions: <Widget>[
-        FilledButton(
-          onPressed: onOpen,
-          child: Text(device.gamesRunning ? 'Open games' : 'Start a game'),
-        ),
+        if (running)
+          FilledButton(onPressed: onOpen, child: const Text('Open games'))
+        else
+          FilledButton.tonal(
+            onPressed: onOpen,
+            child: Text(device.bleId == null ? 'Pair to play' : 'Start a game'),
+          ),
       ],
-      hint: device.bleId == null
-          ? 'Pair this mirror over Bluetooth to play.'
-          : null,
     );
   }
 }
@@ -776,42 +807,47 @@ class _PictureCard extends StatelessWidget {
     final String state;
     final String explanation;
     if (!known) {
-      state = 'Not known right now';
-      explanation = 'This mirror has not answered yet, so nothing is claimed '
-          'about the picture it holds.';
+      state = 'Waiting for mirror';
+      explanation = 'Reconnect to check for a saved picture.';
     } else if (!offered) {
-      state = 'Not offered by this firmware';
+      state = 'Firmware update required';
       explanation = 'Update this mirror\'s firmware to show pictures on it.';
     } else {
       state = !device.pictureReady
           ? 'No picture saved'
           : device.baseMode == DisplayMode.picture
-              ? 'Saved picture · showing now'
-              : 'Saved picture';
+              ? _savedModeState(device, DisplayMode.picture)
+              : 'Picture saved';
       explanation = 'One still image, stored on the mirror. Pictures are sent '
           'over Wi-Fi.';
     }
 
+    final active = deviceIsOnline(device) && device.mode == DisplayMode.picture;
     return _ModeCard(
       icon: Icons.image_outlined,
       title: 'Picture display',
       state: state,
+      active: active,
       explanation: explanation,
       actions: <Widget>[
-        FilledButton(
-          onPressed: !canUpload || busy ? null : onChoose,
-          child: const Text('Choose picture'),
-        ),
-        if (offered && device.pictureReady)
+        if (active)
+          FilledButton(
+            onPressed: canUpload && !busy ? onChoose : null,
+            child: const Text('Choose picture'),
+          )
+        else
+          FilledButton.tonal(
+            onPressed: canUpload && !busy ? onChoose : null,
+            child: const Text('Choose picture'),
+          ),
+        if (offered && device.pictureReady && device.baseMode != DisplayMode.picture)
           OutlinedButton(
-            onPressed:
-                busy || !canMutate || device.baseMode == DisplayMode.picture
-                    ? null
-                    : onShow,
+            onPressed: !busy && canMutate ? onShow : null,
             child: const Text('Show saved picture'),
           ),
       ],
-      hint: _mutationHint(device, canMutate),
+      hint: _mutationHint(device, canMutate) ??
+          (offered && !canUpload ? 'Connect to Wi-Fi to upload a picture.' : null),
     );
   }
 }
@@ -819,9 +855,7 @@ class _PictureCard extends StatelessWidget {
 /// Why a display change cannot be sent right now, or null when it can.
 String? _mutationHint(MirrorDevice device, bool canMutate) {
   if (canMutate) return null;
-  if (device.endpoint == null && device.bleId == null) {
-    return 'This device has no address yet. Add it over Wi-Fi or Bluetooth.';
-  }
+  if (device.id == null) return 'Pair over Bluetooth to change the display.';
   return 'Offline. Reconnect to change the display.';
 }
 
@@ -839,6 +873,7 @@ class _ModeCard extends StatefulWidget {
     required this.icon,
     required this.title,
     required this.state,
+    required this.active,
     required this.explanation,
     required this.actions,
     this.hint,
@@ -847,6 +882,7 @@ class _ModeCard extends StatefulWidget {
   final IconData icon;
   final String title;
   final String state;
+  final bool active;
   final String explanation;
   final List<Widget> actions;
   final String? hint;
@@ -862,38 +898,50 @@ class _ModeCardState extends State<_ModeCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final hint = widget.hint;
+    final scheme = theme.colorScheme;
     return Card(
-      // The page already spaces its cards; a second margin inside each one
-      // would only add height to a column that has to fit a phone.
       margin: EdgeInsets.zero,
+      color: widget.active
+          ? Color.alphaBlend(
+              scheme.primary.withValues(alpha: 0.08), scheme.surfaceContainerLow)
+          : null,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 6, 10),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(widget.icon, size: 18),
-                const SizedBox(width: 8),
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: widget.active
+                      ? scheme.primary
+                      : scheme.surfaceContainerHighest,
+                  foregroundColor:
+                      widget.active ? scheme.onPrimary : scheme.onSurfaceVariant,
+                  child: Icon(widget.icon, size: 22),
+                ),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(widget.title, style: theme.textTheme.titleSmall),
+                      Text(widget.title, style: theme.textTheme.titleMedium),
                       Text(
                         widget.state,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: widget.active ? scheme.primary : scheme.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
-                  tooltip:
-                      _explained ? 'Hide what this does' : 'What this does',
+                  tooltip: _explained
+                      ? 'Hide ${widget.title} information'
+                      : 'About ${widget.title}',
+                  color: scheme.onSurfaceVariant,
+                  iconSize: 20,
                   icon: Icon(
                     _explained ? Icons.expand_less : Icons.info_outline,
                   ),
@@ -914,8 +962,13 @@ class _ModeCardState extends State<_ModeCard> {
                 ),
               ),
             ],
-            const SizedBox(height: 6),
-            Wrap(spacing: 8, runSpacing: 8, children: widget.actions),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: widget.actions,
+            ),
           ],
         ),
       ),
@@ -940,8 +993,7 @@ class DeviceSettingsScreen extends StatelessWidget {
 
   final MirrorDevice device;
 
-  /// Null when the native engine is missing: the setup screens need it, the
-  /// firmware update does not.
+  /// Only workspace settings require the native engine.
   final DesignerController? controller;
 
   final UserView view;
@@ -987,22 +1039,14 @@ class DeviceSettingsScreen extends StatelessWidget {
         children: <Widget>[
           ListTile(
             leading: const Icon(Icons.settings_remote),
-            title: const Text('Setup, brightness, Wi-Fi and name'),
-            subtitle: Text(engineMissing
-                ? 'Needs the render engine (see the workspace fix)'
-                : 'Rename this mirror, set its network and its display'),
+            title: const Text('Mirror setup'),
+            subtitle: const Text('Name, brightness, Wi-Fi and clock settings'),
             trailing: const Icon(Icons.chevron_right),
-            enabled: !engineMissing,
-            onTap: engineMissing
-                ? null
-                : () => unawaited(Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => MirrorScreen(
-                          controller: controller!,
-                          device: device,
-                        ),
-                      ),
-                    )),
+            onTap: () => unawaited(Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => MirrorScreen(device: device),
+                  ),
+                )),
           ),
           ListTile(
             leading: const Icon(Icons.screen_rotation),
@@ -1036,8 +1080,9 @@ class DeviceSettingsScreen extends StatelessWidget {
             ),
             onTap: () => unawaited(onUpdateFirmware()),
           ),
+          const Divider(),
           ListTile(
-            leading: const Icon(Icons.link_off),
+            leading: Icon(Icons.link_off, color: Theme.of(context).colorScheme.error),
             title: const Text('Forget this mirror'),
             subtitle: const Text('Remove this app’s credentials and cached preview'),
             onTap: () => unawaited(_forget(context)),

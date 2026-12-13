@@ -71,7 +71,7 @@ void main() {
       navigatorObservers: <NavigatorObserver>[appRouteObserver],
       home: DeviceScreen(devices: registry, device: device),
     ));
-    await pumpUntil(tester, find.text('Reconnect'));
+    await pumpUntil(tester, find.byTooltip('Device settings'));
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
   }
 
