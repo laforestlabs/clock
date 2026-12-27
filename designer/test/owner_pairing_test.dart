@@ -34,7 +34,7 @@ void main() {
     final registry = _Scan();
     addTearDown(registry.dispose);
     await tester.pumpWidget(MaterialApp(home: AddDeviceScreen(devices: registry)));
-    await tester.tap(find.text('Scan'));
+    await tester.tap(find.text('Find nearby mirrors'));
     await tester.pumpAndSettle();
     expect(registry.attempts, 0);
     await tester.tap(find.text('Panel nearby'));
@@ -67,14 +67,14 @@ void main() {
     final registry = _Scan(androidBond: bond);
     addTearDown(registry.dispose);
     await tester.pumpWidget(MaterialApp(home: AddDeviceScreen(devices: registry)));
-    await tester.tap(find.text('Scan'));
+    await tester.tap(find.text('Find nearby mirrors'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Panel nearby'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Watch the mirror.'), findsOneWidget);
-    final scan = find.ancestor(of: find.text('Scan'),
+    final scan = find.ancestor(of: find.text('Search again'),
         matching: find.byWidgetPredicate((w) => w is FilledButton));
     expect(tester.widget<FilledButton>(scan).onPressed, isNull);
     expect(find.text('Replace owner credentials?'), findsNothing);

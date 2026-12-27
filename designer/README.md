@@ -59,8 +59,9 @@ the [trusted USB instructions](../firmware/README.md#upgrading-an-existing-mirro
 The highlighted card shows what’s on the panel. During a game, the clock or
 picture card tells you which display will return. Tap the info icon for details.
 **Device settings → Mirror setup** groups brightness, network and clock settings.
-Expand **Maintenance** there to reboot or factory reset. **Push layout** is
-available from the clock editor’s mirror controls, not from setup.
+Brightness is shown as a percentage. Turn off **Auto** to set it yourself.
+Expand **Connection details** for network information or **Maintenance** to
+reboot or factory reset. Use **Display orientation** for an upside-down mirror.
 
 **Games** uses compact thumbnail-and-title tiles in both the device gamepad and
 local simulator. Select a tile to see its description and controls once, beside
@@ -72,16 +73,15 @@ During motion play, the local board fits the available height and action buttons
 and tilt readouts stay beside it rather than below a scrolling preview.
 
 **Picture display** accepts one static PNG or JPEG (20 MiB / 40 million source
-pixels maximum). After choosing a photo, **Crop / zoom** opens a frame locked to
+pixels maximum). After choosing a photo, **Crop or zoom** opens a frame locked to
 the panel's aspect ratio. Pinch to zoom and drag to select the region; a zoom
 slider and **Reset** are also available. **Use crop** applies the selection to
 the pixel-exact framing preview; Back cancels without changing the picture.
 The original photo is retained for subsequent edits. **Fit** preserves the
 selected area with black bars; **Fill** covers the panel without stretching.
-The framing preview is local and uncalibrated; the info icon explains framing
-and color differences. Controls and previews use separate columns in landscape.
-**Display on …** stays below the scrolling workspace, sends panel-sized RGB over
-Wi-Fi and waits for persistence.
+**Phone preview** shows how the photo will fit. Its colors may differ from the
+mirror. **Show on mirror** checks the Wi-Fi connection, sends the picture and
+waits for the mirror to save it.
 Saved pictures survive phone closure and mirror reboot. Selecting **Use smart
 clock** retains the picture; **Show saved picture** restores it. Games temporarily
 override either base display and restore it on Stop or Bluetooth disconnect.
@@ -333,25 +333,29 @@ Select **Edit clock** on a device to load its current LAN layout without sending
 anything. If it cannot be downloaded, the workspace explicitly labels its local
 draft and offers Retry. The local simulator never connects a remembered device.
 
-In a device-bound workspace, **Layout** chips and the developer **Stock** menu
-send the selected preset to that device. The simulator only previews the selection.
+Open **Clock style** to see the available designs. Choosing a style saves it
+to that mirror immediately, as does the developer **Stock** menu. The simulator
+only previews the selection.
 Sending a layout does not switch picture mode to clock; use **Use smart clock**
 explicitly. (`src/services/layout_pusher.dart`.)
 
-A push writes the layout to the mirror exactly as **Push layout** does, so the
-preset the picker ends on is the one the mirror keeps; there is no separate
-preview-only mode. Picks are allowed to outpace the radio, so they are queued:
+The last style you select is the one the mirror keeps. Picks are queued:
 one transfer at a time, and a pick made while one is in flight replaces any
 other that is waiting, because only the layout picked last is worth showing.
-Every push that goes out is reported - *Pushed weather*, or the mirror's own
-reason when it refuses - and a pick that a newer one replaced says nothing.
+The editor confirms each save or reports the mirror’s reason for refusing it.
 
 The presets offered are filtered to the connected panel's size, so a pick is
 always something the mirror can render.
 
-Background color changes are document edits: they support undo/redo and the
-existing unsaved-change guard before replacing a layout. Cancel retains the
-draft; Save persists it before replacement; Discard explicitly drops it.
+The editor preview uses sample time and data, not live readings. The device
+page shows the most recent image received from the mirror.
+
+To customize a style, tap a color row. Drag on the wheel or pick a swatch,
+adjust brightness, then tap **Use color** to preview the change on your phone.
+**Cancel** leaves it unchanged. Tap editable text to change it, or the date
+to adjust a countdown. **Undo** and **Redo** let you try changes before
+**Save to mirror**. Leaving or replacing an edited clock asks before discarding
+your changes. Developer mode keeps exact color codes and **Push layout**.
 
 ## Games
 

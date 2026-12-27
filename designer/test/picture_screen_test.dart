@@ -84,6 +84,7 @@ class _Lan extends MirrorLan {
   MirrorFrame frameBody = mirrorFrame();
   Object? frameError;
   Object? uploadError;
+  Completer<void>? uploadHold;
   DisplayResult uploadResult = const DisplayResult(
     mode: DisplayMode.picture,
     baseMode: DisplayMode.picture,
@@ -121,6 +122,8 @@ class _Lan extends MirrorLan {
     uploads.add(rgb);
     uploadedWidth = width;
     uploadedHeight = height;
+    final hold = uploadHold;
+    if (hold != null) await hold.future;
     final failure = uploadError;
     if (failure != null) throw failure;
     return uploadResult;
@@ -285,10 +288,9 @@ FilledButton _displayButton(WidgetTester tester) => tester.widget<FilledButton>(
       find.byKey(const ValueKey<String>('picture-display')),
     );
 
-OutlinedButton _chooseButton(WidgetTester tester) =>
-    tester.widget<OutlinedButton>(
-      find.byKey(const ValueKey<String>('picture-choose')),
-    );
+const _chooseKey = ValueKey<String>('picture-choose');
+const _displayKey = ValueKey<String>('picture-display');
+const _cropKey = ValueKey<String>('picture-crop');
 
 Future<void> _choose(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey<String>('picture-choose')));
@@ -333,7 +335,7 @@ void main() {
     _temps.clear();
   });
 
-  testWidgets('picture tools and display stay reachable without page scrolling',
+  testWidgets('picture tools stay reachable and Show on mirror stays visible',
       (tester) async {
     final fixture = _Fixture();
     final device = await fixture.addLan('127.0.0.1', withFrame: true);
@@ -354,13 +356,13 @@ void main() {
       tester.view.physicalSize = size;
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      for (final key in <String>[
-        'picture-choose',
-        'picture-crop',
-        'picture-display',
-      ]) {
-        expect(find.byKey(ValueKey<String>(key)).hitTestable(), findsOneWidget,
-            reason: '$key must be reachable at $size without scrolling');
+      expect(find.byKey(_displayKey).hitTestable(), findsOneWidget);
+      for (final key in <Key>[_chooseKey, _cropKey]) {
+        final control = find.byKey(key);
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        expect(control.hitTestable(), findsOneWidget,
+            reason: '$key must remain reachable at $size');
       }
     }
     tester.view.physicalSize = const Size(320, 568);
@@ -398,12 +400,17 @@ void main() {
       renderer: renderer,
     );
 
-    expect(_displayButton(tester).onPressed, isNull,
-        reason: 'nothing is prepared yet');
-    expect(find.text('Framing preview'), findsOneWidget);
+    expect(find.byKey(_chooseKey).hitTestable(), findsOneWidget);
+    expect(find.byKey(_displayKey), findsNothing);
+    expect(find.byKey(_cropKey), findsNothing);
+    expect(find.text('Fit'), findsNothing);
+    expect(find.text('Fill'), findsNothing);
+    expect(find.text('Phone preview'), findsNothing);
+    expect(find.text('Mirror display'), findsOneWidget);
 
     await _choose(tester); // cancel
-    expect(_displayButton(tester).onPressed, isNull);
+    expect(find.byKey(_displayKey), findsNothing);
+    expect(find.byKey(_cropKey), findsNothing);
     expect(renderer.calls, isEmpty);
 
     await _choose(tester); // a real picture
@@ -411,10 +418,8 @@ void main() {
     expect(renderer.calls.single, (width: 64, height: 32, fit: PictureFit.fit));
     expect(
         find.byKey(const ValueKey<String>('picture-framing')), findsOneWidget);
-    final segmented = tester.widget<SegmentedButton<PictureFit>>(
-      find.byType(SegmentedButton<PictureFit>),
-    );
-    expect(segmented.selected, <PictureFit>{PictureFit.fit});
+    expect(find.text('Phone preview'), findsOneWidget);
+    expect(find.text('Mirror display'), findsOneWidget);
 
     // Switching to Fill re-composes from the original file, not from the
     // scaled copy it produced.
@@ -556,7 +561,7 @@ void main() {
 
     expect(lan.uploadCalls, 0,
         reason: 'bytes framed for 64x32 must not be cropped to 80x40 blindly');
-    expect(_textOf(tester, 'picture-notice'), contains('80×40'));
+    expect(_textOf(tester, 'picture-notice'), contains('Check the new phone'));
     expect(renderer.calls.last, (width: 80, height: 40, fit: PictureFit.fit));
     expect(_displayButton(tester).onPressed, isNotNull);
 
@@ -629,7 +634,7 @@ void main() {
       const Offset(1000, 0),
     );
     await tester.pump();
-    await tester.tap(find.text('Use crop'));
+    await tester.tap(find.text('Use this crop'));
     await tester.pumpAndSettle();
     await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 500)));
@@ -692,6 +697,44 @@ void main() {
     expect(_textOf(tester, 'picture-notice'), contains('now showing on Study'));
   });
 
+  testWidgets('checking and sending replace the action until the mirror replies',
+      (tester) async {
+    final fixture = _Fixture();
+    final device = await fixture.addLan('127.0.0.1');
+    final lan = fixture.lanAt('127.0.0.1:8080');
+    final checking = Completer<bool>();
+    final sending = Completer<void>();
+    lan.uploadHold = sending;
+    await _open(
+      tester,
+      fixture: fixture,
+      device: device,
+      chooser: _Chooser()..willPick(pictureFile(7)),
+      renderer: _Renderer(),
+      reachability: (_, __) => checking.future,
+    );
+    await _choose(tester);
+    await tester.tap(find.byKey(_displayKey));
+    await tester.pump();
+
+    expect(_textOf(tester, 'picture-sending'), contains('Checking'));
+    expect(find.byKey(_displayKey), findsNothing);
+    expect(lan.uploadCalls, 0);
+
+    checking.complete(true);
+    await tester.pump();
+    expect(_textOf(tester, 'picture-sending'), contains('Sending picture'));
+    expect(find.byKey(_displayKey), findsNothing);
+    expect(lan.uploadCalls, 1);
+    expect(find.byKey(const ValueKey<String>('picture-notice')), findsNothing);
+
+    sending.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('picture-sending')), findsNothing);
+    expect(_textOf(tester, 'picture-notice'), contains('now showing'));
+    expect(_displayButton(tester).onPressed, isNotNull);
+  });
+
   testWidgets('an unanswered upload is not reported as a definite outcome',
       (tester) async {
     final fixture = _Fixture();
@@ -718,9 +761,8 @@ void main() {
     await _display(tester);
 
     final message = _textOf(tester, 'picture-error');
-    expect(message, contains('Could not confirm the upload'));
-    expect(message, contains('refresh the device before retrying'));
-    expect(message, contains('did not answer within 30s'));
+    expect(message, contains('Couldn’t tell if the picture reached the mirror'));
+    expect(message, contains('Check the mirror before trying again'));
     // The work is kept for a retry, and the device is read back rather than
     // assumed to have kept or dropped it.
     expect(_displayButton(tester).onPressed, isNotNull);
@@ -751,8 +793,8 @@ void main() {
     await _display(tester);
 
     final message = _textOf(tester, 'picture-error');
-    expect(message, contains('HTTP 413'));
-    expect(message, isNot(contains('Could not confirm')));
+    expect(message, contains('didn’t accept the picture'));
+    expect(message, isNot(contains('HTTP 413')));
   });
 
   testWidgets('a refusal that never reached the wire is not hedged',
@@ -779,10 +821,7 @@ void main() {
         MirrorRegistryException(MirrorDevices.uploadNeedsWifiMessage);
     await _display(tester);
 
-    expect(
-      _textOf(tester, 'picture-error'),
-      MirrorDevices.uploadNeedsWifiMessage,
-    );
+    expect(_textOf(tester, 'picture-error'), contains('same Wi-Fi'));
     // The prepared picture is still there for when Wi-Fi comes back.
     expect(_displayButton(tester).onPressed, isNotNull);
   });
@@ -814,10 +853,9 @@ void main() {
       chooser: chooser,
       renderer: renderer,
     );
+    await _choose(tester);
     expect(find.byKey(const ValueKey<String>('picture-game-running')),
         findsOneWidget);
-
-    await _choose(tester);
     await _display(tester);
 
     expect(
@@ -847,12 +885,9 @@ void main() {
     );
 
     expect(device.endpoint, isNull);
-    expect(
-      _textOf(tester, 'picture-needs-wifi'),
-      MirrorDevices.uploadNeedsWifiMessage,
-    );
-    expect(_chooseButton(tester).onPressed, isNull);
-    expect(_displayButton(tester).onPressed, isNull);
+    expect(_textOf(tester, 'picture-needs-wifi'), contains('same Wi-Fi'));
+    expect(find.byKey(_chooseKey), findsNothing);
+    expect(find.byKey(_displayKey), findsNothing);
   });
 
   testWidgets('firmware without the picture API cannot be prepared for',
@@ -875,7 +910,7 @@ void main() {
 
     expect(find.byKey(const ValueKey<String>('picture-unsupported')),
         findsOneWidget);
-    expect(_chooseButton(tester).onPressed, isNull);
-    expect(_displayButton(tester).onPressed, isNull);
+    expect(find.byKey(_chooseKey), findsNothing);
+    expect(find.byKey(_displayKey), findsNothing);
   });
 }

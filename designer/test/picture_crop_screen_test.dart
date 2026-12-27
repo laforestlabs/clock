@@ -5,8 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mirror_designer/src/ui/picture_crop_screen.dart';
 
 void main() {
-  testWidgets('pinch and drag preserve panel ratio and clamp to source edges',
+  testWidgets('pinch and drag still work on a small screen with large text',
       (tester) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final image = await tester.runAsync(() async {
       final recorder = ui.PictureRecorder();
       Canvas(recorder).drawColor(Colors.red, BlendMode.src);
@@ -45,7 +50,7 @@ void main() {
     await tester.pump();
     await tester.drag(viewport, const Offset(2000, 2000));
     await tester.pump();
-    await tester.tap(find.text('Use crop'));
+    await tester.tap(find.text('Use this crop'));
     await tester.pumpAndSettle();
     expect(result, isNotNull);
     expect(result!.width, lessThan(0.9));

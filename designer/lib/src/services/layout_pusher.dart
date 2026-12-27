@@ -52,6 +52,9 @@ class LayoutPusher {
   bool _running = false;
   bool _disposed = false;
 
+  /// An explicit save must not race a preset that is still being committed.
+  bool get busy => _running;
+
   /// Send [json] as the layout called [label].
   ///
   /// Returns as soon as it is queued; the outcome arrives through [onOutcome]

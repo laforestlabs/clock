@@ -9,7 +9,10 @@ class DateTimeField extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.help,
+    this.simple = false,
   });
+
+  final bool simple;
 
   final String label;
   final int? value;
@@ -25,14 +28,22 @@ class DateTimeField extends StatelessWidget {
         : DateTime.fromMillisecondsSinceEpoch(value! * 1000);
     final text = d == null
         ? 'Not set'
-        : '${d.year}-${_two(d.month)}-${_two(d.day)} '
-            '${_two(d.hour)}:${_two(d.minute)}';
+        : simple
+            ? '${MaterialLocalizations.of(context).formatMediumDate(d)}, '
+                '${d.year} · ${TimeOfDay.fromDateTime(d).format(context)}'
+            : '${d.year}-${_two(d.month)}-${_two(d.day)} '
+                '${_two(d.hour)}:${_two(d.minute)}';
 
     return ListTile(
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      title: Text(text),
-      subtitle: Text(help == null ? label : '$label: $help'),
+      contentPadding: simple ? null : EdgeInsets.zero,
+      dense: !simple,
+      leading: simple ? const Icon(Icons.event_outlined) : null,
+      title: Text(simple ? label : text),
+      subtitle: Text(simple
+          ? text
+          : help == null
+              ? label
+              : '$label: $help'),
       onTap: () async {
         final now = DateTime.now();
         final initial = (d != null && d.isAfter(now)) ? d : now;
@@ -45,7 +56,8 @@ class DateTimeField extends StatelessWidget {
         if (date == null || !context.mounted) return;
         final time = await showTimePicker(
           context: context,
-          initialTime: TimeOfDay.now(),
+          initialTime:
+              simple ? TimeOfDay.fromDateTime(initial) : TimeOfDay.now(),
         );
         if (time == null) return;
         final dt =

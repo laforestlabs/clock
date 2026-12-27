@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 /// Edits original-image coordinates; the caller owns [image].
 class PictureCropScreen extends StatefulWidget {
@@ -57,112 +58,160 @@ class _PictureCropScreenState extends State<PictureCropScreen> {
   void _setZoom(double zoom) =>
       setState(() => _crop = _bounded(_crop.center, zoom));
 
+  void _movePicture(double dx, double dy) => setState(() {
+        _crop = _bounded(
+          _crop.center - Offset(dx * _crop.width, dy * _crop.height),
+          _zoom,
+        );
+      });
+
+  void _reset() => setState(() => _crop =
+      _bounded(Offset(widget.image.width / 2, widget.image.height / 2), 1));
+
+  void _useCrop() => Navigator.of(context).pop(Rect.fromLTRB(
+        _crop.left / widget.image.width,
+        _crop.top / widget.image.height,
+        _crop.right / widget.image.width,
+        _crop.bottom / widget.image.height,
+      ));
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Crop picture'),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(Rect.fromLTRB(
-                _crop.left / widget.image.width,
-                _crop.top / widget.image.height,
-                _crop.right / widget.image.width,
-                _crop.bottom / widget.image.height,
-              )),
-              child: const Text('Use crop'),
-            ),
-          ],
-        ),
+        appBar: AppBar(title: const Text('Crop or zoom')),
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
+          child: LayoutBuilder(builder: (context, constraints) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Text('${widget.panelWidth} × ${widget.panelHeight} panel — '
-                    'aspect ratio locked'),
-                const SizedBox(height: 8),
-                const Text('Pinch to zoom. Drag to position. '
-                    'Only the area inside the frame will be displayed.'),
-                const SizedBox(height: 16),
                 Expanded(
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: _aspect,
-                      child: LayoutBuilder(builder: (context, constraints) {
-                        return Semantics(
-                          label: 'Photo crop, panel aspect ratio locked',
-                          child: GestureDetector(
-                            key:
-                                const ValueKey<String>('picture-crop-viewport'),
-                            behavior: HitTestBehavior.opaque,
-                            onScaleStart: (details) {
-                              _gestureCrop = _crop;
-                              _anchor = _crop.topLeft +
-                                  Offset(
-                                    details.localFocalPoint.dx /
-                                        constraints.maxWidth *
-                                        _crop.width,
-                                    details.localFocalPoint.dy /
-                                        constraints.maxHeight *
-                                        _crop.height,
-                                  );
-                            },
-                            onScaleUpdate: (details) {
-                              final zoom = (_baseWidth /
-                                      _gestureCrop.width *
-                                      details.scale)
-                                  .clamp(1.0, 8.0);
-                              final width = _baseWidth / zoom;
-                              final height = width / _aspect;
-                              final center = _anchor +
-                                  Offset(
-                                    (0.5 -
-                                            details.localFocalPoint.dx /
-                                                constraints.maxWidth) *
-                                        width,
-                                    (0.5 -
-                                            details.localFocalPoint.dy /
-                                                constraints.maxHeight) *
-                                        height,
-                                  );
-                              setState(() => _crop = _bounded(center, zoom));
-                            },
-                            child: CustomPaint(
-                              painter: _CropPainter(widget.image, _crop),
-                              child: const SizedBox.expand(),
-                            ),
-                          ),
-                        );
-                      }),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: _viewport(),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Row(children: <Widget>[
-                  const Icon(Icons.zoom_out),
-                  Expanded(
-                    child: Slider(
-                      value: _zoom.clamp(1.0, 8.0),
-                      min: 1,
-                      max: 8,
-                      label: '${_zoom.toStringAsFixed(1)}×',
-                      semanticFormatterCallback: (value) =>
-                          '${value.toStringAsFixed(1)} times zoom',
-                      onChanged: _setZoom,
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: constraints.maxHeight * .48,
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            const Text(
+                              'Drag to move. Pinch or use the slider to zoom. '
+                              'Only what’s inside the frame will show.',
+                            ),
+                            const SizedBox(height: 8),
+                            const Text('Zoom'),
+                            Semantics(
+                              label: 'Zoom',
+                              child: Slider(
+                                value: _zoom.clamp(1.0, 8.0),
+                                min: 1,
+                                max: 8,
+                                label: '${_zoom.toStringAsFixed(1)}×',
+                                semanticFormatterCallback: (value) =>
+                                    '${value.toStringAsFixed(1)} times',
+                                onChanged: _setZoom,
+                              ),
+                            ),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton(
+                                onPressed: _reset,
+                                child: const Text('Reset framing'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                  const Icon(Icons.zoom_in),
-                  TextButton(
-                    onPressed: () => setState(() => _crop = _bounded(
-                        Offset(widget.image.width / 2, widget.image.height / 2),
-                        1)),
-                    child: const Text('Reset'),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
                   ),
-                ]),
+                  child: Center(
+                    child: FilledButton(
+                      onPressed: _useCrop,
+                      child: const Text('Use this crop'),
+                    ),
+                  ),
+                ),
               ],
-            ),
-          ),
+            );
+          }),
         ),
+      );
+
+  Widget _viewport() => AspectRatio(
+        aspectRatio: _aspect,
+        child: LayoutBuilder(builder: (context, constraints) {
+          return Semantics(
+            container: true,
+            label: 'Picture crop',
+            customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+              const CustomSemanticsAction(label: 'Move picture left'):
+                  () => _movePicture(-.1, 0),
+              const CustomSemanticsAction(label: 'Move picture right'):
+                  () => _movePicture(.1, 0),
+              const CustomSemanticsAction(label: 'Move picture up'):
+                  () => _movePicture(0, -.1),
+              const CustomSemanticsAction(label: 'Move picture down'):
+                  () => _movePicture(0, .1),
+            },
+            child: GestureDetector(
+              key: const ValueKey<String>('picture-crop-viewport'),
+              behavior: HitTestBehavior.opaque,
+              onScaleStart: (details) {
+                _gestureCrop = _crop;
+                _anchor = _crop.topLeft +
+                    Offset(
+                      details.localFocalPoint.dx /
+                          constraints.maxWidth *
+                          _crop.width,
+                      details.localFocalPoint.dy /
+                          constraints.maxHeight *
+                          _crop.height,
+                    );
+              },
+              onScaleUpdate: (details) {
+                final zoom =
+                    (_baseWidth / _gestureCrop.width * details.scale)
+                        .clamp(1.0, 8.0);
+                final width = _baseWidth / zoom;
+                final height = width / _aspect;
+                final center = _anchor +
+                    Offset(
+                      (0.5 -
+                              details.localFocalPoint.dx / constraints.maxWidth) *
+                          width,
+                      (0.5 -
+                              details.localFocalPoint.dy /
+                                  constraints.maxHeight) *
+                          height,
+                    );
+                setState(() => _crop = _bounded(center, zoom));
+              },
+              child: CustomPaint(
+                painter: _CropPainter(widget.image, _crop),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          );
+        }),
       );
 }
 

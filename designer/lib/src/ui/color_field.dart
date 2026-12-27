@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// A labelled colour picker: a text field for the hex value plus a swatch
-/// palette. Shared by the inspector and the simplified user view.
+/// Exact color entry and swatches for the developer inspector.
 class ColorField extends StatelessWidget {
   const ColorField({
     super.key,

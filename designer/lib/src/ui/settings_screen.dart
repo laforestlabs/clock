@@ -153,6 +153,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// is actually on.
   String _orientationNote() {
     final device = widget.device;
+    if (_view == UserView.defaultView) {
+      if (device == null) return 'This changes only the preview.';
+      return _canFlip
+          ? 'Choose Upside down if your mirror is mounted the other way up.'
+          : 'Connect ${device.displayName} over Bluetooth to change it.';
+    }
     if (device == null) {
       return 'Rotates the mirror\'s display 180 degrees, for a panel '
           'mounted upside down. The preview follows it; with no mirror '
@@ -178,23 +184,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
         builder: (context, _) {
           final c = widget.controller;
           final canFlip = _canFlip;
+          final developer = _view == UserView.developer;
+          final mode = SwitchListTile(
+            title: const Text('Developer mode'),
+            subtitle: Text(developer
+                ? 'Full workspace: widget editing and firmware tools'
+                : 'Show advanced editing tools'),
+            value: developer,
+            onChanged: (v) {
+              final view = v ? UserView.developer : UserView.defaultView;
+              setState(() => _view = view);
+              widget.onViewChanged(view);
+            },
+          );
           return ListView(
             children: <Widget>[
-              SwitchListTile(
-                title: const Text('Developer mode'),
-                subtitle: const Text(
-                    'Full workspace: widget editing and firmware tools'),
-                value: _view == UserView.developer,
-                onChanged: (v) {
-                  final view = v ? UserView.developer : UserView.defaultView;
-                  setState(() => _view = view);
-                  widget.onViewChanged(view);
-                },
-              ),
-              const Divider(),
+              if (developer) ...[mode, const Divider()],
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Text('Panel orientation',
+                child: Text(
+                    developer ? 'Panel orientation' : 'Display orientation',
                     style: Theme.of(context).textTheme.titleMedium),
               ),
               Padding(
@@ -228,6 +237,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
+              if (!developer) ...[const Divider(height: 32), mode],
             ],
           );
         },

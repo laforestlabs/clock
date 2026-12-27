@@ -7,11 +7,9 @@
 // Wi-Fi. Nothing is written to the device until the user presses Display —
 // choosing, re-framing and switching Fit/Fill are all local work.
 //
-// Two previews are on screen and they must not be confused. The upper one is
-// the mirror's *actual* display, the bytes the device really sent; the lower
-// one is this app's own composition, which is uncalibrated until the device
-// answers with a fresh frame. Nothing local is ever stored on the record, so a
-// tile can never show a picture the mirror has not received.
+// The phone preview is the app's own composition. The mirror preview comes
+// only from the mirror itself. Nothing local is ever stored on the record,
+// so a tile can never show a picture the mirror has not received.
 
 import 'dart:async';
 import 'dart:typed_data';
@@ -21,7 +19,6 @@ import 'package:flutter/material.dart';
 
 import '../services/mirror_devices.dart';
 import '../services/mirror_display.dart';
-import '../services/mirror_lan.dart';
 import '../services/picture_encoder.dart';
 import 'device_preview.dart';
 import 'firmware_prompt.dart';
@@ -143,6 +140,8 @@ class PictureScreen extends StatefulWidget {
   State<PictureScreen> createState() => _PictureScreenState();
 }
 
+enum _SendStep { checking, sending }
+
 class _PictureScreenState extends State<PictureScreen> {
   /// The chosen file's original bytes. Every re-frame starts here rather than
   /// from a previous scaling, which would compound resampling artefacts.
@@ -168,9 +167,16 @@ class _PictureScreenState extends State<PictureScreen> {
   int _generation = 0;
 
   bool _preparing = false;
-  bool _sending = false;
+  _SendStep? _sendStep;
+  bool get _sending => _sendStep != null;
   String? _error;
   String? _notice;
+
+  static const _wifiHelp =
+      'Connect this phone and the mirror to the same Wi-Fi to send pictures.';
+  static const _screenSizeHelp =
+      'The mirror’s screen size isn’t available. Go back to the mirror’s '
+      'page and try again.';
 
   @override
   void dispose() {
@@ -190,9 +196,8 @@ class _PictureScreenState extends State<PictureScreen> {
     final XFile? file;
     try {
       file = await (widget.chooser ?? openPictureFile)();
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() => _error = 'The picture picker could not be opened: $e');
+    } on Object {
+      if (mounted) _showError('Couldn’t open the picture picker. Try again.');
       return;
     }
     if (file == null) return; // the user cancelled: nothing changed
@@ -203,25 +208,25 @@ class _PictureScreenState extends State<PictureScreen> {
     try {
       validatePictureFileSize(await file.length());
       bytes = await file.readAsBytes();
-    } on PictureEncodeException catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.message);
+    } on PictureEncodeException {
+      if (mounted) {
+        _showError(
+          'That picture is too large. Choose one up to '
+          '${pictureMaxFileBytes >> 20} MB.',
+        );
+      }
       return;
-    } on Object catch (e) {
-      if (!mounted) return;
-      setState(() => _error = 'That picture could not be read: $e');
+    } on Object {
+      if (mounted) _showError('Couldn’t read that picture. Try another.');
       return;
     }
     if (!mounted) return;
     if (bytes.isEmpty) {
-      setState(() => _error = 'That file is empty.');
+      _showError('That file is empty. Choose another picture.');
       return;
     }
     if (!pictureGeometrySupported(widget.device.width, widget.device.height)) {
-      setState(
-        () => _error = 'The mirror has not reported a panel size this build '
-            'can frame a picture for.',
-      );
+      _showError(_screenSizeHelp);
       return;
     }
     await _compose(
@@ -231,6 +236,11 @@ class _PictureScreenState extends State<PictureScreen> {
       height: widget.device.height,
     );
   }
+
+  void _showError(String message) => setState(() {
+        _notice = null;
+        _error = message;
+      });
 
   /// The name to show for a chosen file. A document URI or an in-memory file
   /// need not carry one, so the path is the fallback and nothing is invented.
@@ -256,19 +266,10 @@ class _PictureScreenState extends State<PictureScreen> {
     final width = widget.device.width;
     final height = widget.device.height;
     if (!pictureGeometrySupported(width, height)) {
-      setState(
-        () => _error = 'The mirror has not reported a panel size this build '
-            'can frame a picture for.',
-      );
+      _showError(_screenSizeHelp);
       return;
     }
-    await _compose(
-      source,
-      name: _sourceName,
-      width: width,
-      height: height,
-      crop: _crop,
-    );
+    await _compose(source, width: width, height: height, crop: _crop);
   }
 
   Future<void> _compose(
@@ -297,8 +298,7 @@ class _PictureScreenState extends State<PictureScreen> {
       if (rgb.length != expected) {
         setState(() {
           _preparing = false;
-          _error = 'The picture came back ${rgb.length} bytes for a '
-              '$expected-byte panel; nothing was prepared.';
+          _error = _composeError(null, choosing: name != null);
         });
         return;
       }
@@ -318,15 +318,19 @@ class _PictureScreenState extends State<PictureScreen> {
       // reason to lose a picture that already works.
       setState(() {
         _preparing = false;
-        _error = _composeError(e);
+        _error = _composeError(e, choosing: name != null);
       });
     }
   }
 
-  String _composeError(Object error) {
-    if (error is PictureEncodeException) return error.message;
-    if (error is MirrorApiException) return error.message;
-    return 'That picture could not be prepared: $error';
+  String _composeError(Object? error, {bool choosing = false}) {
+    final problem = error is PictureEncodeException
+        ? error.message
+        : 'Couldn’t prepare that picture.';
+    if (choosing && _source != null) {
+      return '$problem Your previous picture is still selected.';
+    }
+    return choosing ? '$problem Try another picture.' : '$problem Try again.';
   }
 
   void _setFit(PictureFit fit) {
@@ -364,7 +368,7 @@ class _PictureScreenState extends State<PictureScreen> {
         image.dispose();
       }
     } on Object catch (e) {
-      if (mounted) setState(() => _error = _composeError(e));
+      if (mounted) _showError(_composeError(e));
     } finally {
       if (mounted) setState(() => _cropping = false);
     }
@@ -387,11 +391,11 @@ class _PictureScreenState extends State<PictureScreen> {
     final preparedHeight = _preparedHeight;
     final endpoint = device.endpoint;
     if (endpoint == null) {
-      setState(() => _error = MirrorDevices.uploadNeedsWifiMessage);
+      _showError(_wifiHelp);
       return;
     }
     setState(() {
-      _sending = true;
+      _sendStep = _SendStep.checking;
       _error = null;
       _notice = null;
     });
@@ -402,7 +406,7 @@ class _PictureScreenState extends State<PictureScreen> {
           context, device);
       if (!mounted) return;
       if (!reachable) {
-        setState(() => _sending = false);
+        setState(() => _sendStep = null);
         return;
       }
       await widget.devices.refresh(device, includeFrame: false);
@@ -411,16 +415,17 @@ class _PictureScreenState extends State<PictureScreen> {
         // The record was folded into another one while this screen was open:
         // it is no longer a target, so nothing is sent from here.
         setState(() {
-          _sending = false;
-          _error = 'This device was merged into another record; nothing was '
-              'sent. Open it from the dashboard.';
+          _sendStep = null;
+          _error = 'Nothing was sent. Find your mirror in the mirror list '
+              'and open it again.';
         });
         return;
       }
       if (!device.lanReachable) {
         setState(() {
-          _sending = false;
-          _error = 'The mirror did not answer, so nothing was sent.';
+          _sendStep = null;
+          _error = 'Nothing was sent. Check that the mirror is on and '
+              'connected to the same Wi-Fi, then try again.';
         });
         return;
       }
@@ -429,9 +434,10 @@ class _PictureScreenState extends State<PictureScreen> {
       if (width != preparedWidth || height != preparedHeight) {
         // The bytes are framed for a panel the mirror no longer has: re-frame
         // rather than let it crop them blindly, and ask for another press.
-        await _reframeAfterPanelChange(width, height);
+        await _reframeAfterPanelChange();
         return;
       }
+      setState(() => _sendStep = _SendStep.sending);
       final result = await widget.devices.uploadPicture(
         device,
         prepared,
@@ -440,7 +446,7 @@ class _PictureScreenState extends State<PictureScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _sending = false;
+        _sendStep = null;
         _notice = pictureOutcomeMessage(device.displayName, result);
       });
     } on Object catch (e) {
@@ -455,7 +461,7 @@ class _PictureScreenState extends State<PictureScreen> {
         // for is whatever it reports now, not what this screen last saw.
         await widget.devices.refresh(device, includeFrame: false);
         if (!mounted) return;
-        await _reframeAfterPanelChange(device.width, device.height);
+        await _reframeAfterPanelChange();
         return;
       }
       // An HTTP status means the mirror answered and refused; the registry's
@@ -464,27 +470,23 @@ class _PictureScreenState extends State<PictureScreen> {
       // mid-body — leaves the upload's fate unknown: the device may have
       // committed and lost the reply, so this screen says what is true of both
       // outcomes and reads the device back instead of guessing.
-      final certain = e is MirrorRegistryException &&
-          (e.statusCode != null ||
-              e.message == MirrorDevices.uploadNeedsWifiMessage);
-      final message = _failureMessage(e);
+      final needsWifi = e is MirrorRegistryException &&
+          e.message == MirrorDevices.uploadNeedsWifiMessage;
+      final certain =
+          needsWifi || (e is MirrorRegistryException && e.statusCode != null);
       setState(() {
-        _sending = false;
-        _error = certain
-            ? message
-            : 'Could not confirm the upload; refresh the device before '
-                'retrying. $message';
+        _sendStep = null;
+        _error = needsWifi
+            ? _wifiHelp
+            : certain
+                ? 'The mirror didn’t accept the picture. Try again.'
+                : 'Couldn’t tell if the picture reached the mirror. '
+                    'Check the mirror before trying again.';
       });
       if (!certain) {
         unawaited(widget.devices.refresh(device, includeFrame: true));
       }
     }
-  }
-
-  String _failureMessage(Object error) {
-    if (error is MirrorRegistryException) return error.message;
-    if (error is MirrorApiException) return error.message;
-    return 'The secure picture request did not complete.';
   }
 
   /// Handles a panel that turned out not to be the size the prepared bytes
@@ -493,14 +495,14 @@ class _PictureScreenState extends State<PictureScreen> {
   ///
   /// A geometry this build cannot frame for leaves the error from [_reframe]
   /// in place instead of the "press again" notice, because there is nothing
-  /// to press Display for.
-  Future<void> _reframeAfterPanelChange(int width, int height) async {
-    setState(() => _sending = false);
+  /// to send.
+  Future<void> _reframeAfterPanelChange() async {
+    setState(() => _sendStep = null);
     await _reframe();
     if (!mounted || _error != null) return;
     setState(
-      () => _notice = 'The mirror\'s panel is now $width×$height; the framing '
-          'has been redone for it. Check it, then press Display again.',
+      () => _notice = 'The mirror’s screen size changed. Check the new phone '
+          'preview, then tap Show on mirror again.',
     );
   }
 
@@ -523,123 +525,68 @@ class _PictureScreenState extends State<PictureScreen> {
         );
       },
       child: Scaffold(
-        appBar: AppBar(title: const Text('Picture display')),
+        appBar: AppBar(title: const Text('Show a picture')),
         body: ListenableBuilder(
           listenable: device,
           builder: (context, _) => SafeArea(
             child: LayoutBuilder(builder: (context, constraints) {
-              final wide = constraints.maxWidth >= 600;
-              final controls = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  _chooserRow(context, device),
-                  if (_source != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        _sourceName ?? 'Selected picture',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  _framingControls(context),
-                ],
-              );
+              final hasPicture = _source != null;
+              final textTheme = Theme.of(context).textTheme;
               return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Expanded(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                       child: Center(
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1040),
+                          constraints: const BoxConstraints(maxWidth: 640),
                           child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: <Widget>[
-                              if (wide)
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: <Widget>[
-                                          _header(context, device),
-                                          const SizedBox(height: 12),
-                                          controls,
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 24),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: <Widget>[
-                                          _actualPreview(context, device),
-                                          const SizedBox(height: 12),
-                                          _framingPreview(context),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              else ...<Widget>[
-                                Row(
-                                  children: <Widget>[
-                                    Expanded(child: _header(context, device)),
-                                    const SizedBox(width: 16),
-                                    SizedBox(
-                                      width: 128,
-                                      child: _actualPreview(context, device),
-                                    ),
-                                  ],
-                                ),
-                                const Divider(height: 24),
-                                controls,
-                                const SizedBox(height: 12),
+                              Text(device.displayName,
+                                  style: textTheme.titleLarge),
+                              const SizedBox(height: 12),
+                              _chooser(context, device, hasPicture),
+                              if (!hasPicture) ...<Widget>[
+                                ..._guidance(context, device),
+                                ..._feedback(),
+                              ] else ...<Widget>[
+                                const SizedBox(height: 8),
+                                Text(_sourceName ?? 'Selected picture'),
+                                const SizedBox(height: 16),
+                                _framingControls(context),
+                                const SizedBox(height: 16),
                                 _framingPreview(context),
                               ],
-                              if (_notice != null) ...<Widget>[
-                                const SizedBox(height: 12),
-                                _Note(
-                                  key: const ValueKey<String>('picture-notice'),
-                                  icon: Icons.check_circle_outline,
-                                  text: _notice!,
-                                ),
-                              ],
-                              if (_error != null) ...<Widget>[
-                                const SizedBox(height: 12),
-                                _Note(
-                                  key: const ValueKey<String>('picture-error'),
-                                  icon: Icons.error_outline,
-                                  text: _error!,
-                                  isError: true,
-                                ),
-                              ],
+                              const Divider(height: 32),
+                              _actualPreview(context, device),
                             ],
                           ),
                         ),
                       ),
                     ),
                   ),
-                  const Divider(height: 1),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: constraints.maxHeight * .4,
-                      maxWidth: 1072,
-                    ),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: _sendRow(context, device),
+                  if (hasPicture) ...<Widget>[
+                    const Divider(height: 1),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: constraints.maxHeight * .45,
+                      ),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 640),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: _sendControls(context, device),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               );
             }),
@@ -649,238 +596,252 @@ class _PictureScreenState extends State<PictureScreen> {
     );
   }
 
-  Widget _header(BuildContext context, MirrorDevice device) {
-    final theme = Theme.of(context);
-    final size = pictureGeometrySupported(device.width, device.height)
-        ? '${device.width} × ${device.height} pixels'
-        : 'Panel size not reported yet';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(device.displayName, style: theme.textTheme.titleMedium),
-        const SizedBox(height: 2),
-        Text(size, style: theme.textTheme.bodyMedium),
-      ],
-    );
-  }
-
-  Widget _actualPreview(BuildContext context, MirrorDevice device) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Tooltip(
-          message: _actualCaption(device),
-          child: Text(
-            _actualCaption(device),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
-        ),
-        const SizedBox(height: 4),
-        // The record's own frame: this screen never writes a locally composed
-        // picture into it, so what is drawn here came off the mirror.
-        DevicePreview(
-          device: device,
-          height: 64,
-          semanticLabel: 'The display of ${device.displayName}',
-        ),
-      ],
-    );
-  }
-
-  /// Describes what the upper preview is, without implying it is live.
-  String _actualCaption(MirrorDevice device) {
-    final at = device.frameAt;
-    if (device.frame == null) {
-      return 'The mirror has not sent its display yet';
-    }
-    if (at == null) return 'The mirror\'s display';
-    if (devicePreviewIsStale(device)) {
-      return 'Last display sent ${relativeTime(at)}';
-    }
-    return 'The mirror\'s display now';
-  }
-
-  Widget _chooserRow(BuildContext context, MirrorDevice device) {
-    final enabled = !_sending &&
-        !_cropping &&
-        device.supportsDisplay &&
+  Widget _chooser(BuildContext context, MirrorDevice device, bool hasPicture) {
+    final supported = device.supportsDisplay &&
         pictureGeometrySupported(device.width, device.height);
-    return Wrap(
-      spacing: 12,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    final VoidCallback? choose = !_sending && !_cropping ? _choose : null;
+    const key = ValueKey<String>('picture-choose');
+    const icon = Icon(Icons.image_outlined);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        OutlinedButton.icon(
-          key: const ValueKey<String>('picture-choose'),
-          onPressed: enabled ? _choose : null,
-          icon: const Icon(Icons.image_outlined),
-          label: Text(_source == null ? 'Choose picture' : 'Choose another'),
-        ),
+        if (hasPicture)
+          OutlinedButton.icon(
+            key: key,
+            onPressed: supported ? choose : null,
+            icon: icon,
+            label: const Text('Choose another picture'),
+          )
+        else if (supported) ...<Widget>[
+          const Text('Pick a picture to show on this mirror.'),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            key: key,
+            onPressed: choose,
+            icon: icon,
+            label: const Text('Choose picture'),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Still PNG or JPEG, up to ${pictureMaxFileBytes >> 20} MB.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
         if (_preparing)
-          const Text(
-            'Preparing the picture…',
-            key: ValueKey<String>('picture-preparing'),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: const Text(
+                'Preparing picture…',
+                key: ValueKey<String>('picture-preparing'),
+              ),
+            ),
           ),
       ],
     );
   }
 
   Widget _framingControls(BuildContext context) {
-    final enabled = !_sending && !_preparing && !_cropping && _source != null;
-    return Wrap(
-      spacing: 8,
-      runSpacing: 4,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    final enabled = !_sending && !_preparing && !_cropping;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        SegmentedButton<PictureFit>(
-          segments: const <ButtonSegment<PictureFit>>[
-            ButtonSegment<PictureFit>(
-              value: PictureFit.fit,
-              label: Text('Fit'),
-              icon: Icon(Icons.fit_screen),
+        Text('Frame your picture',
+            style: Theme.of(context).textTheme.titleMedium),
+        Wrap(
+          spacing: 8,
+          children: <Widget>[
+            ChoiceChip(
+              label: const Text('Fit'),
+              selected: _fit == PictureFit.fit,
+              onSelected: enabled ? (_) => _setFit(PictureFit.fit) : null,
             ),
-            ButtonSegment<PictureFit>(
-              value: PictureFit.fill,
-              label: Text('Fill'),
-              icon: Icon(Icons.crop),
+            ChoiceChip(
+              label: const Text('Fill'),
+              selected: _fit == PictureFit.fill,
+              onSelected: enabled ? (_) => _setFit(PictureFit.fill) : null,
             ),
           ],
-          selected: <PictureFit>{_fit},
-          onSelectionChanged:
-              enabled ? (selection) => _setFit(selection.first) : null,
         ),
+        Text(
+          _crop == null
+              ? 'Fit shows the whole picture and may leave black borders.'
+              : 'Fit shows the whole crop and may leave black borders.',
+        ),
+        const Text('Fill covers the screen and may cut off the edges.'),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           key: const ValueKey<String>('picture-crop'),
           onPressed: enabled ? _editCrop : null,
           icon: const Icon(Icons.crop),
-          label: Text(_cropping ? 'Opening crop…' : 'Crop / zoom'),
-        ),
-        const Tooltip(
-          triggerMode: TooltipTriggerMode.tap,
-          message: 'Crop / zoom selects an area with the panel’s aspect ratio '
-              'locked. Fit keeps the selected area with black bars; Fill '
-              'covers the panel. The framing preview is local; the mirror’s '
-              'own preview shows its calibrated colors.',
-          child: Padding(
-            padding: EdgeInsets.all(12),
-            child: Icon(Icons.info_outline, size: 20),
-          ),
+          label: Text(_cropping ? 'Opening…' : 'Crop or zoom'),
         ),
       ],
     );
   }
 
   Widget _framingPreview(BuildContext context) {
-    final frame = _framingFrame;
+    final frame = _framingFrame!;
+    final textTheme = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text('Framing preview', style: Theme.of(context).textTheme.labelLarge),
+        Text('Phone preview', style: textTheme.titleMedium),
+        const Text(
+          'Check the framing here. Colors may look different on the mirror.',
+        ),
         const SizedBox(height: 8),
-        if (frame == null)
-          const _EmptyFraming()
-        else
-          KeyedSubtree(
-            key: const ValueKey<String>('picture-framing'),
-            child: FramePreview(
-              frame: frame,
-              height: (frame.height *
-                      framingPreviewScale(frame.width, frame.height))
-                  .clamp(64, 160)
-                  .toDouble(),
-              semanticLabel: 'Framing preview: ${frame.width} by '
-                  '${frame.height} panel pixels',
-            ),
+        KeyedSubtree(
+          key: const ValueKey<String>('picture-framing'),
+          child: FramePreview(
+            frame: frame,
+            height: (frame.height *
+                    framingPreviewScale(frame.width, frame.height))
+                .clamp(64, 160)
+                .toDouble(),
+            semanticLabel: 'Picture as framed on this phone',
           ),
+        ),
       ],
     );
   }
 
-  Widget _sendRow(BuildContext context, MirrorDevice device) {
-    final canSend = _canSend(device);
-    final hasPrepared = _prepared != null;
-    final label = _error != null && hasPrepared
-        ? 'Retry display on ${device.displayName}'
-        : 'Display on ${device.displayName}';
+  Widget _actualPreview(BuildContext context, MirrorDevice device) {
+    final textTheme = Theme.of(context).textTheme;
+    final at = device.frameAt;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text('Mirror display', style: textTheme.titleMedium),
+        Text(
+          device.frame == null
+              ? 'No preview received from the mirror yet.'
+              : at == null
+                  ? 'Last view received from the mirror.'
+                  : 'Last seen ${relativeTime(at)}',
+          style: textTheme.bodySmall,
+        ),
+        const SizedBox(height: 4),
+        // Only the frame received from the mirror, never the phone preview.
+        DevicePreview(
+          device: device,
+          height: 64,
+          semanticLabel: device.frame == null
+              ? null
+              : 'Last display received from ${device.displayName}',
+        ),
+      ],
+    );
+  }
+
+  Widget _sendControls(BuildContext context, MirrorDevice device) {
+    final style = Theme.of(context).textTheme.bodySmall;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         if (_sending) ...<Widget>[
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _sendStep == _SendStep.checking
+                  ? 'Checking ${device.displayName}…'
+                  : 'Sending picture to ${device.displayName}…',
+              key: const ValueKey<String>('picture-sending'),
+            ),
+          ),
+          const SizedBox(height: 8),
           const LinearProgressIndicator(),
           const SizedBox(height: 8),
-          Text(
-            'Sending picture…',
-            key: const ValueKey<String>('picture-sending'),
-            style: Theme.of(context).textTheme.bodyMedium,
+          Text('Keep this screen open.', style: style),
+        ] else ...<Widget>[
+          FilledButton(
+            key: const ValueKey<String>('picture-display'),
+            onPressed: _canSend(device) ? _display : null,
+            child: const Text('Show on mirror'),
           ),
-          const SizedBox(height: 12),
+          ..._feedback(),
+          if (_geometryChanged(device))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'The mirror’s screen size changed. The preview will update '
+                'before anything is sent.',
+                key: const ValueKey<String>('picture-geometry-change'),
+                style: style,
+              ),
+            ),
+          if (device.gamesRunning)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'A game is running. Your picture will show when it ends.',
+                key: const ValueKey<String>('picture-game-running'),
+                style: style,
+              ),
+            ),
+          ..._guidance(context, device),
         ],
-        FilledButton.icon(
-          key: const ValueKey<String>('picture-display'),
-          onPressed: canSend ? _display : null,
-          icon: const Icon(Icons.upload),
-          label: Text(label),
-        ),
-        if (_geometryChanged(device)) ...<Widget>[
-          const SizedBox(height: 8),
-          Text(
-            'The mirror\'s panel is ${device.width}×${device.height} now; '
-            'pressing Display re-frames the picture for it.',
-            key: const ValueKey<String>('picture-geometry-change'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-        if (device.gamesRunning) ...<Widget>[
-          const SizedBox(height: 8),
-          Text(
-            'A game is running on this mirror; a saved picture will appear '
-            'when the game ends.',
-            key: const ValueKey<String>('picture-game-running'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-        const SizedBox(height: 8),
-        ..._guidance(context, device),
       ],
     );
   }
 
-  /// The obstacles, if any, between a prepared picture and the device. A
-  /// Bluetooth-only mirror that also runs old firmware gets both: the update
-  /// and the Wi-Fi address are each missing for a reason.
+  List<Widget> _feedback() => <Widget>[
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _Note(
+              key: const ValueKey<String>('picture-error'),
+              icon: Icons.error_outline,
+              text: _error!,
+              isError: true,
+            ),
+          ),
+        if (_notice != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _Note(
+              key: const ValueKey<String>('picture-notice'),
+              icon: Icons.check_circle_outline,
+              text: _notice!,
+            ),
+          ),
+      ];
+
   List<Widget> _guidance(BuildContext context, MirrorDevice device) {
     final style = Theme.of(context).textTheme.bodySmall;
-    final notes = <Widget>[];
-    if (device.endpoint == null) {
-      notes.add(
-        Text(
-          MirrorDevices.uploadNeedsWifiMessage,
-          key: const ValueKey<String>('picture-needs-wifi'),
-          style: style,
+    return <Widget>[
+      if (!device.supportsDisplay)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'Update the mirror from its device page to show pictures.',
+            key: const ValueKey<String>('picture-unsupported'),
+            style: style,
+          ),
+        )
+      else if (!pictureGeometrySupported(device.width, device.height))
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(_screenSizeHelp, style: style),
         ),
-      );
-    } else if (!device.lanReachable) {
-      notes.add(
-        Text(
-          'The mirror is not answering at ${device.endpoint} right now.',
-          key: const ValueKey<String>('picture-unreachable'),
-          style: style,
+      if (device.endpoint == null || !device.lanReachable)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            device.endpoint == null
+                ? _wifiHelp
+                : 'The mirror isn’t responding. Make sure it’s on and '
+                    'connected to the same Wi-Fi as this phone.',
+            key: ValueKey<String>(
+              device.endpoint == null
+                  ? 'picture-needs-wifi'
+                  : 'picture-unreachable',
+            ),
+            style: style,
+          ),
         ),
-      );
-    }
-    if (!device.supportsDisplay) {
-      notes.add(
-        Text(
-          'This mirror\'s firmware has no picture support. Update it from the '
-          'device page, then come back.',
-          key: const ValueKey<String>('picture-unsupported'),
-          style: style,
-        ),
-      );
-    }
-    return notes;
+    ];
   }
 
   bool _canSend(MirrorDevice device) =>
@@ -899,29 +860,7 @@ class _PictureScreenState extends State<PictureScreen> {
       (device.width != _preparedWidth || device.height != _preparedHeight);
 }
 
-/// The placeholder before anything is chosen: the panel's shape, empty.
-class _EmptyFraming extends StatelessWidget {
-  const _EmptyFraming();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 96,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: const Text(
-        'No picture chosen yet',
-        style: TextStyle(color: Colors.white70),
-      ),
-    );
-  }
-}
-
-/// A one-line outcome or problem, inline rather than in a transient snack bar:
+/// An outcome or problem, inline rather than in a transient snack bar:
 /// an upload that could or could not be confirmed is worth reading twice.
 class _Note extends StatelessWidget {
   const _Note({
@@ -938,26 +877,29 @@ class _Note extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: isError ? scheme.errorContainer : scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(icon, size: 18, color: isError ? scheme.onErrorContainer : null),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: TextStyle(
-                color: isError ? scheme.onErrorContainer : null,
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isError ? scheme.errorContainer : scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(icon, size: 18, color: isError ? scheme.onErrorContainer : null),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(
+                  color: isError ? scheme.onErrorContainer : null,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

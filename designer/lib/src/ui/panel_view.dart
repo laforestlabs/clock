@@ -234,6 +234,15 @@ class _PanelViewState extends State<PanelView> {
         final w = _c.doc.width * _c.zoom;
         final h = _c.doc.height * _c.zoom;
 
+        if (widget.readOnly && _c.zoomFitsWindow) {
+          return Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(width: w, height: h, child: _paintPanel(w, h)),
+            ),
+          );
+        }
+
         Rect? selection;
         if (_c.selected >= 0 && _c.selected < _c.widgetInfo.length) {
           selection = _c.widgetInfo[_c.selected].rect;
@@ -305,8 +314,10 @@ class _PanelViewState extends State<PanelView> {
           image: _c.image,
           frame: _c.frame,
           zoom: _c.zoom,
-          ledPixels: _c.ledPixels,
-          veneer: _c.veneer,
+          // Keep the small phone preview legible. The developer canvas
+          // retains its adjustable LED and diffusion simulation.
+          ledPixels: !widget.readOnly && _c.ledPixels,
+          veneer: widget.readOnly ? 0 : _c.veneer,
           canvasWidth: _c.doc.width,
           canvasHeight: _c.doc.height,
           flip180: _c.flip180,

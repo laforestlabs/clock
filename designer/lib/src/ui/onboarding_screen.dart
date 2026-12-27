@@ -201,6 +201,7 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
     setState(() {
       _stepIndex++;
       _note = null;
+      if (was == SetupStep.wifi) _wifiDraft = null;
       if (was == SetupStep.location) _deriveFromLocation();
     });
   }
@@ -211,6 +212,7 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       return;
     }
     setState(() {
+      if (_step == SetupStep.wifi) _wifiDraft = null;
       if (_step == SetupStep.location) {
         _choice = null;
         _deriveFromLocation();
@@ -247,13 +249,20 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
   }
 
   Future<void> _submitWifi() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
     final draft = _wifiDraft;
     if (draft == null || widget.wifiPush == null || widget.wifiAwait == null) {
       return;
     }
     final problem = draft.validate();
     if (problem != null) {
-      setState(() => _note = problem);
+      setState(() => _note = switch (problem) {
+            'SSID is required' => 'Enter the network name.',
+            'SSID too long' => 'The network name is too long.',
+            'password too long' => 'The password is too long.',
+            _ => problem,
+          });
       return;
     }
     setState(() {
@@ -271,8 +280,15 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       if (result != null && result.connected) {
         joined = true;
       } else if (result != null) {
-        note = 'Could not join ${draft.ssid}: ${result.detail}. '
-            'Pick a different network below, or try again.';
+        final hint = switch (result.detail) {
+          'wrong password' => 'Check the password and try again.',
+          'network not found' =>
+            'Check the network name or pick another network.',
+          'incompatible network security' =>
+            'Choose a different Wi-Fi network.',
+          _ => 'Check the password or try another network.',
+        };
+        note = 'The mirror couldn’t connect to ${draft.ssid}. $hint';
       } else {
         // No outcome within the window. A push that gets no answer is not a
         // success (the wizard used to walk on and leave the owner with a
@@ -280,8 +296,8 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
         // the device itself says so.
         joined = await _deviceJoined(draft.ssid);
         if (!joined) {
-          note = 'No answer from ${draft.ssid} within 40 seconds. '
-              'Check the password, or pick a different network below.';
+          note = 'The mirror didn’t confirm that it joined ${draft.ssid}. '
+              'Check the password or try another network.';
         }
       }
     } catch (e) {
@@ -295,16 +311,6 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
     // A confirmed join continues by itself: the owner already said which
     // network to join, and there is nothing left to decide here.
     if (joined) _next();
-  }
-
-  /// Give up on the current draft and go back to the scanned list: clears the
-  /// note and the draft, so the primary is disabled until the owner picks a
-  /// network again.
-  void _chooseAnotherNetwork() {
-    setState(() {
-      _note = null;
-      _wifiDraft = null;
-    });
   }
 
   // -------------------------------------------------------- display fields
@@ -399,57 +405,21 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
   }
 
   Widget _stepHeader() {
-    final labels = <SetupStep, String>{
-      SetupStep.name: 'Name',
-      SetupStep.wifi: 'WiFi',
-      SetupStep.location: 'Location',
-      SetupStep.display: 'Time & units',
+    final title = switch (_step) {
+      SetupStep.name => 'Name your mirror',
+      SetupStep.wifi => 'Connect to Wi-Fi',
+      SetupStep.location => 'Set the weather location',
+      SetupStep.display => 'Set time and units',
     };
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
-        children: <Widget>[
-          for (var i = 0; i < _steps.length; i++)
-            Expanded(
-              child: Column(
-                children: <Widget>[
-                  Container(
-                    width: 26,
-                    height: 26,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: i == _stepIndex
-                          ? Theme.of(context).colorScheme.primary
-                          : i < _stepIndex
-                              ? Theme.of(context).colorScheme.primaryContainer
-                              : Theme.of(context)
-                                  .colorScheme
-                                  .surfaceContainerHighest,
-                    ),
-                    child: Text(
-                      '${i + 1}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: i <= _stepIndex
-                            ? Theme.of(context).colorScheme.onPrimary
-                            : null,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    labels[_steps[i]]!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight:
-                          i == _stepIndex ? FontWeight.w600 : FontWeight.normal,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Semantics(
+        header: true,
+        liveRegion: true,
+        child: Text(
+          'Step ${_stepIndex + 1} of ${_steps.length} · $title',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
       ),
     );
   }
@@ -462,6 +432,7 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       SetupStep.display => _displayStep(),
     };
     return SingleChildScrollView(
+      key: ValueKey(_step),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       child: content,
     );
@@ -474,9 +445,12 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
     // it: a confirmed WiFi join advances instead of leaving a message.
     return Padding(
       padding: const EdgeInsets.only(top: 12),
-      child: Text(
-        note,
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          note,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
       ),
     );
   }
@@ -488,9 +462,8 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'A mirror names itself when it wakes up: a verb and an animal, '
-          'the same pair every time. Keep that name or type your own; the '
-          'phone looks the mirror up by it from now on.',
+          'Keep the current name or choose one that helps you recognize '
+          'this mirror in the app.',
         ),
         const SizedBox(height: 12),
         TextField(
@@ -499,7 +472,7 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
             labelText: 'Mirror name',
-            helperText: 'Broadcast over Bluetooth. Up to 24 characters.',
+            helperText: 'Up to 24 characters',
             isDense: true,
             counterText: '',
           ),
@@ -513,22 +486,19 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
 
   Widget _wifiStep() {
     if (widget.wifiScan == null) {
-      // includeWifi was set but the device seam is missing (no BLE session);
-      // nothing this step can do. The wizard simply continues.
-      return const Text('This mirror is already on a network.');
+      return const Text('Wi-Fi setup is unavailable.');
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Give the mirror your WiFi. It needs the network for weather and '
-          'time updates; the layout stays on the device itself.',
+          'Choose the Wi-Fi your mirror should use for weather and time '
+          'updates. Your layout stays on the mirror.',
         ),
         const SizedBox(height: 12),
         WifiSetupForm(
           scan: widget.wifiScan!,
-          // A stale verdict about the previous network (backlog M11) cannot
-          // exist without a flag to go stale: a new draft clears the note.
+          enabled: !_busy,
           onDraft: (c) => setState(() {
             _wifiDraft = c;
             _note = null;
@@ -546,10 +516,10 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Choose a location for weather and air quality. Finish setup sends '
-          'the coordinates and place name to your mirror over Bluetooth. The '
-          'mirror sends the coordinates to Open-Meteo for updates. Skip '
-          'discards this choice and leaves the saved location unchanged.',
+          'Pick a place for weather and air quality, or skip to keep the '
+          'saved location. Finishing setup sends the coordinates and place '
+          'name to your mirror over Bluetooth. The mirror shares the '
+          'coordinates with Open-Meteo for updates.',
         ),
         const SizedBox(height: 12),
         // initial is the wizard's own record, so stepping Back and forward
@@ -577,8 +547,8 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Choose how the mirror shows time and temperature. Unselected '
-          'settings keep their values on the mirror.',
+          'Choose how the mirror shows time and temperature, or leave '
+          'settings unselected to keep the current values.',
         ),
         if (_choice case final choice?)
           Padding(
@@ -591,23 +561,24 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
         DropdownButtonFormField<String?>(
           key: ValueKey<String?>(_presetTz),
           initialValue: _presetTz,
-          decoration: const InputDecoration(labelText: 'Timezone'),
-          hint: const Text('Keep mirror timezone'),
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Time zone'),
+          hint: const Text('Keep current time zone'),
           items: <DropdownMenuItem<String?>>[
             // Just the friendly name at phone width; the full POSIX string
             // (what actually gets pushed) shows in the custom field.
             const DropdownMenuItem<String?>(
               value: null,
-              child: Text('Keep mirror timezone'),
+              child: Text('Keep current time zone'),
             ),
             for (final p in kTimezonePresets)
               DropdownMenuItem<String?>(
                 value: p.tz,
-                child: Text(p.label),
+                child: Text(p.label, overflow: TextOverflow.ellipsis),
               ),
             const DropdownMenuItem<String?>(
               value: '',
-              child: Text('Custom...'),
+              child: Text('Custom (advanced)'),
             ),
           ],
           onChanged: (value) => setState(() {
@@ -654,13 +625,6 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
             _tempF = s.firstOrNull;
           }),
         ),
-        const Padding(
-          padding: EdgeInsets.only(top: 12),
-          child: Text(
-            'Pushed to the mirror over Bluetooth.',
-            style: TextStyle(color: Colors.grey, fontSize: 12),
-          ),
-        ),
         _noteLine(),
       ],
     );
@@ -698,49 +662,34 @@ class _MirrorOnboardingPageState extends State<MirrorOnboardingPage> {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: Row(
+        child: OverflowBar(
+          alignment: MainAxisAlignment.end,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 8,
+          overflowSpacing: 4,
           children: <Widget>[
             if (_stepIndex > 0)
-              TextButton.icon(
+              TextButton(
                 onPressed: _busy ? null : _back,
-                icon: const Icon(Icons.arrow_back, size: 18),
-                label: const Text('Back'),
+                child: const Text('Back'),
               )
             else
               TextButton(
                 onPressed: _busy ? null : () => Navigator.of(context).pop(),
                 child: const Text('Cancel'),
               ),
-            // OverflowBar stacks the actions on extra lines when the text is
-            // scaled up or the phone is narrow, instead of overflowing.
-            Expanded(
-              child: OverflowBar(
-                alignment: MainAxisAlignment.end,
-                overflowAlignment: OverflowBarAlignment.end,
-                children: <Widget>[
-                  if (step == SetupStep.location)
-                    TextButton(
-                      onPressed: _busy ? null : _skipLocation,
-                      child: const Text('Skip'),
-                    ),
-                  // The list below stays on screen and is the choice UI; this
-                  // is the way back to it after a failure, and the reason the
-                  // primary can be disabled again.
-                  if (step == SetupStep.wifi && _note != null)
-                    TextButton(
-                      onPressed: _busy ? null : _chooseAnotherNetwork,
-                      child: const Text('Choose another network'),
-                    ),
-                  FilledButton(
-                    onPressed: onPrimary,
-                    child: Text(_busy && isLast
-                        ? 'Saving...'
-                        : _busy && step == SetupStep.wifi
-                            ? 'Connecting...'
-                            : primaryLabel),
-                  ),
-                ],
+            if (step == SetupStep.location)
+              TextButton(
+                onPressed: _busy ? null : _skipLocation,
+                child: const Text('Skip'),
               ),
+            FilledButton(
+              onPressed: onPrimary,
+              child: Text(_busy && isLast
+                  ? 'Saving…'
+                  : _busy && step == SetupStep.wifi
+                      ? 'Connecting…'
+                      : primaryLabel),
             ),
           ],
         ),

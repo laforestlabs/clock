@@ -1033,6 +1033,7 @@ class DeviceSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final engineMissing = controller == null;
+    final standard = view == UserView.defaultView;
     return Scaffold(
       appBar: AppBar(title: const Text('Device settings')),
       body: ListView(
@@ -1044,16 +1045,20 @@ class DeviceSettingsScreen extends StatelessWidget {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => unawaited(Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => MirrorScreen(device: device),
+                    builder: (_) => MirrorScreen(device: device, standardSetup: standard),
                   ),
                 )),
           ),
           ListTile(
             leading: const Icon(Icons.screen_rotation),
-            title: const Text('Workspace and panel orientation'),
-            subtitle: Text(engineMissing
-                ? 'Needs the render engine (see the workspace fix)'
-                : 'Rotate the panel, and choose the artist tools'),
+            title: Text(standard ? 'Display orientation' : 'Workspace and panel orientation'),
+            subtitle: Text(standard
+                ? engineMissing
+                    ? 'Preview unavailable. Try reopening the app.'
+                    : 'Turn the display upside down or change editor mode'
+                : engineMissing
+                    ? 'Needs the render engine (see the workspace fix)'
+                    : 'Rotate the panel, and choose the artist tools'),
             trailing: const Icon(Icons.chevron_right),
             enabled: !engineMissing,
             onTap: engineMissing
@@ -1072,7 +1077,7 @@ class DeviceSettingsScreen extends StatelessWidget {
           ),
           ListTile(
             leading: const Icon(Icons.system_update_alt),
-            title: const Text('Update firmware'),
+            title: Text(standard ? 'Mirror software update' : 'Update firmware'),
             subtitle: Text(
               device.status == null
                   ? 'The mirror\'s version is not known yet'
@@ -1084,7 +1089,9 @@ class DeviceSettingsScreen extends StatelessWidget {
           ListTile(
             leading: Icon(Icons.link_off, color: Theme.of(context).colorScheme.error),
             title: const Text('Forget this mirror'),
-            subtitle: const Text('Remove this app’s credentials and cached preview'),
+            subtitle: Text(standard
+                ? 'Remove from this phone only'
+                : 'Remove this app’s credentials and cached preview'),
             onTap: () => unawaited(_forget(context)),
           ),
         ],

@@ -81,8 +81,8 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     if (_adding || _scanning) return;
     final parsed = parseMirrorAddress(_host.text);
     if (parsed == null) {
-      setState(() => _addressError = 'Enter a hostname or IP address, such as '
-          '192.168.1.50. Only HTTPS port 443 is supported.');
+      setState(() => _addressError =
+          'Enter the mirror’s local address, such as 192.168.1.50.');
       return;
     }
     setState(() {
@@ -104,6 +104,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
   }
 
   Future<void> _scan() async {
+    if (!mounted || _scanning || _adding) return;
     setState(() {
       _scanning = true;
       _scanned = false;
@@ -121,14 +122,17 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = describeRegistryError(e));
+      setState(() => _error = e is BleUnavailableException
+          ? 'Couldn’t look for nearby mirrors. Make sure Bluetooth is on, '
+              'then try again.'
+          : describeRegistryError(e));
     } finally {
       if (mounted) setState(() => _scanning = false);
     }
   }
 
-  Future<void> _pick(BleScanEntry entry) async {
-    if (_adding) return;
+  Future<void> _pick(BleScanEntry entry, String label) async {
+    if (_adding || _scanning) return;
     setState(() {
       _addingBle = true;
       _error = null;
@@ -143,7 +147,6 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       return mounted && sinceConsent.elapsed < mirrorPairingWindow ? entered : null;
     }
     try {
-      final label = entry.name.isEmpty ? 'this mirror' : entry.name;
       final proceed = await confirmOwnerPairing(context, label);
       if (!mounted || !proceed) {
         if (mounted) setState(() => _addingBle = false);
@@ -183,14 +186,45 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     });
   }
 
+  String _nameOf(BleScanEntry entry) {
+    final name = entry.name.trim();
+    return name.isEmpty ? 'Unnamed mirror' : name;
+  }
+
+  Map<String, int> _nameCounts(Iterable<String> names) {
+    final counts = <String, int>{};
+    for (final name in names) {
+      counts.update(name, (count) => count + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }
+
+  Widget _nearbyMirror(BleScanEntry entry, Map<String, int> counts) {
+    final name = _nameOf(entry);
+    final id = counts[name]! > 1 ? entry.device.remoteId.str : null;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(name),
+      subtitle: id == null ? null : Text('ID: $id'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: _adding || _scanning
+          ? null
+          : () => unawaited(_pick(entry, id == null ? name : '$name ($id)')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final pairing = widget.pairWith;
+    final nearbyNames = _nameCounts(_nearby.map(_nameOf));
     final known = widget.devices.devices.where((d) => !d.removed && d.id != null);
+    final knownNames = pairing == null
+        ? _nameCounts(known.map((d) => d.displayName))
+        : const <String, int>{};
     return Scaffold(
       appBar: AppBar(
-        title: Text(pairing == null ? 'Add device' : 'Connect Bluetooth',
+        title: Text(pairing == null ? 'Add a mirror' : 'Pair this mirror',
             overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
@@ -214,7 +248,7 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                       Icon(Icons.bluetooth, color: theme.colorScheme.primary),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text('Pair over Bluetooth',
+                        child: Text('Nearby mirrors',
                             style: theme.textTheme.titleMedium),
                       ),
                     ],
@@ -222,10 +256,10 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                   const SizedBox(height: 8),
                   Text(
                     pairing == null
-                        ? 'Turn on your mirror and stand nearby. Scan, then '
-                            'select your mirror to verify it on the display.'
-                        : 'Select ${pairing.displayName} and verify the codes '
-                            'on its display to connect this phone.',
+                        ? 'Turn on your mirror and stand nearby. Find it below '
+                            'to pair this phone using the codes on the mirror.'
+                        : 'Select ${pairing.displayName} below. You’ll need the '
+                            'codes shown on the mirror to pair this phone.',
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -241,7 +275,11 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.bluetooth_searching),
-                    label: Text(_scanning ? 'Scanning…' : 'Scan'),
+                    label: Text(_scanning
+                        ? 'Looking for mirrors…'
+                        : _scanned
+                            ? 'Search again'
+                            : 'Find nearby mirrors'),
                   ),
                   if (_addingBle || _error != null || (_scanned && _nearby.isEmpty))
                     Padding(
@@ -255,23 +293,22 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                                   'notification. Then enter CHECK in this app.'
                               : _error ??
                                   'No mirrors found. Check that your mirror is '
-                                  'powered on and nearby, then scan again.',
+                                  'on and nearby, then search again.',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: _error == null ? null : theme.colorScheme.error,
                           ),
                         ),
                       ),
                     ),
-                  for (final entry in _nearby)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(entry.name.isEmpty
-                          ? entry.device.remoteId.str
-                          : entry.name),
-                      subtitle: Text('${entry.device.remoteId.str} · ${entry.rssi} dBm'),
-                      trailing: const Icon(Icons.chevron_right),
-                      enabled: !_adding,
-                      onTap: () => unawaited(_pick(entry)),
+                  for (final entry in _nearby) _nearbyMirror(entry, nearbyNames),
+                  if (nearbyNames.values.any((count) => count > 1))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Seeing the same name twice? Leave only the mirror '
+                        'you want turned on, then search again.',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ),
                 ],
               ),
@@ -279,10 +316,10 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
           ),
           if (pairing == null) ...[
             const SizedBox(height: 24),
-            Text('On this network', style: theme.textTheme.titleMedium),
+            Text('Already paired?', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(
-              'Wi-Fi works with mirrors already paired to this phone.',
+              'Find mirrors already paired to this phone on the same Wi-Fi.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -303,13 +340,13 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
             const SizedBox(height: 12),
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
-              title: const Text('Enter an address manually'),
+              title: const Text('Use a local address (advanced)'),
               childrenPadding: const EdgeInsets.symmetric(vertical: 12),
               expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'An address only tells this phone where to look. '
-                  'New mirrors still need Bluetooth pairing.',
+                  'Use this if you know your mirror’s local address. '
+                  'New mirrors still need to be paired using the steps above.',
                   style: theme.textTheme.bodySmall,
                 ),
                 const SizedBox(height: 16),
@@ -323,13 +360,17 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
                     items: [
                       const DropdownMenuItem<String>(
                         value: null,
-                        child: Text('New address only'),
+                        child: Text('Add without choosing a mirror'),
                       ),
                       for (final d in known)
                         DropdownMenuItem(
                           value: d.id,
-                          child: Text('${d.displayName} · ${d.id}',
-                              overflow: TextOverflow.ellipsis),
+                          child: Text(
+                            knownNames[d.displayName]! > 1
+                                ? '${d.displayName} · ${d.id}'
+                                : d.displayName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                     ],
                     onChanged: _adding

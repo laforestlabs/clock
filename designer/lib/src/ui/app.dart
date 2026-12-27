@@ -25,8 +25,9 @@ import '../services/mirror_connection.dart';
 import '../services/mirror_devices.dart';
 import '../services/panel_orientation.dart';
 import '../services/user_view.dart';
+import 'app_brand.dart';
+import 'color_picker.dart';
 import 'datetime_field.dart';
-import 'color_field.dart';
 import 'inspector.dart';
 import 'mirror_screen.dart';
 import 'panel_view.dart';
@@ -115,6 +116,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   /// True while the device's layout is being read, so Retry reports progress.
   bool _loadingLayout = false;
+  bool _ready = false;
+  bool _saving = false;
+  bool _retrySave = false;
 
   List<StockLayout> _stock = const <StockLayout>[];
   UserView _view = UserView.defaultView;
@@ -173,6 +177,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     } else {
       await _loadDeviceLayout(device);
     }
+    if (mounted) setState(() => _ready = true);
   }
 
   /// The simulator's opening document: the reference build, which is the
@@ -244,16 +249,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
     setState(() {
       _loadingLayout = false;
+      _retrySave = false;
       _draftReason = loaded ? null : reason;
     });
     // The device's layout is not one of the presets, so no chip is current.
     if (loaded) _activeStockPath = null;
   }
 
-  void _retryLayout() {
+  Future<void> _retryLayout() async {
     final device = _device;
     if (device == null) return;
-    unawaited(_loadDeviceLayout(device));
+    if (_view == UserView.defaultView && !await _confirmDiscard()) return;
+    if (mounted) await _loadDeviceLayout(device);
   }
 
   @override
@@ -291,6 +298,30 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// unsaved changes.
   Future<bool> _confirmDiscard() async {
     if (!_c.dirty) return true;
+
+    if (_view == UserView.defaultView &&
+        _device != null &&
+        _c.sourcePath == null) {
+      return await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Discard your changes?'),
+              content:
+                  const Text('Your edits haven’t been saved to the mirror.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Discard'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Keep editing'),
+                ),
+              ],
+            ),
+          ) ==
+          true;
+    }
 
     final choice = await showDialog<String>(
       context: context,
@@ -346,6 +377,37 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _toast('Saved to ${chosen.label}');
   }
 
+  Future<void> _saveEdits() async {
+    final device = _device;
+    if (_saving || (_pusher?.busy ?? false)) return;
+    setState(() => _saving = true);
+    try {
+      if (device == null) {
+        await _save();
+        return;
+      }
+      if (_c.doc.width != device.width || _c.doc.height != device.height) {
+        _toast(
+            'This style doesn’t fit your mirror. Choose another clock style.');
+        return;
+      }
+      await device.owner.sendLayout(device, _c.doc.encode(pretty: false));
+      if (!mounted) return;
+      _draftReason = null;
+      _retrySave = false;
+      // A file opened in developer mode still has its own unsaved edits.
+      if (_c.sourcePath == null) _c.markSaved(null);
+      _toast('Clock saved to ${device.displayName}');
+      unawaited(device.owner.refresh(device, includeFrame: true));
+    } catch (e) {
+      if (!mounted) return;
+      _retrySave = true;
+      _toast('Couldn’t save. ${e is MirrorRegistryException ? e.message : e}');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   void _toast(String message) {
     if (!mounted) return;
     // Replaced rather than queued, like the Mirror screen's toasts. A preset
@@ -366,7 +428,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MirrorScreen(
-          controller: _c,
+          controller: simplified ? null : _c,
           device: device,
           simplified: simplified,
         ),
@@ -491,9 +553,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// that screen's push does, so the layout it ends on is the one it keeps.
   /// The simulator keeps every pick local.
   Future<void> _openStock(StockLayout layout) async {
-    if (!await _confirmDiscard()) return;
+    if (!await _confirmDiscard() || !mounted) return;
     final json = await _repo.loadAsset(layout.assetPath);
+    if (!mounted) return;
     _activeStockPath = layout.assetPath;
+    _retrySave = false;
 
     final pusher = _pusher;
     final sending = pusher != null && _pushesToDevice;
@@ -509,9 +573,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     // Nothing was sent, and the user should know why: a second toast for the
     // local open would otherwise queue behind the push's own report.
     if (pusher == null) {
-      _toast('Opened ${layout.name}');
+      if (_view == UserView.developer) _toast('Opened ${layout.name}');
     } else {
-      _toast('Opened ${layout.name} — not sent: the panel size is unknown');
+      _toast(_view == UserView.defaultView
+          ? 'Preview only. Connect your mirror to save this style.'
+          : 'Opened ${layout.name} — not sent: the panel size is unknown');
     }
   }
 
@@ -530,7 +596,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         unawaited(device.owner.refresh(device, includeFrame: true));
       }
     }
-    _toast(error == null ? 'Pushed ${outcome.label}' : 'Not pushed: $error');
+    setState(() => _retrySave = error != null);
+    if (_view == UserView.defaultView) {
+      _toast(error == null
+          ? '${_styleName(outcome.label)} saved to the mirror'
+          : 'Couldn’t save. $error');
+    } else {
+      _toast(error == null ? 'Pushed ${outcome.label}' : 'Not pushed: $error');
+    }
   }
 
   /// Stock presets that match the panel of the device this workspace is bound
@@ -664,77 +737,135 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       animation: _redraws,
       builder: (context, _) {
         final device = _device;
-        return Scaffold(
-          appBar: AppBar(
-            title: Text(device == null ? 'Local simulator' : device.displayName),
-            actions: <Widget>[
-              IconButton(
-                tooltip: 'Games',
-                icon: const Icon(Icons.sports_esports),
-                onPressed: _openGames,
+        final pending = _pusher?.busy ?? false;
+        final editable = !_loadingLayout && !_saving;
+        return PopScope(
+          canPop: !_saving && !_c.dirty,
+          onPopInvokedWithResult: (popped, _) async {
+            if (popped || _saving) return;
+            if (await _confirmDiscard() && context.mounted) {
+              Navigator.of(context).pop();
+            }
+          },
+          child: AbsorbPointer(
+            absorbing: _saving,
+            child: Scaffold(
+              appBar: AppBar(
+                title: Text(
+                    device == null ? 'Local simulator' : device.displayName,
+                    overflow: TextOverflow.ellipsis),
+                actions: <Widget>[
+                  IconButton(
+                    tooltip: 'Games',
+                    icon: const Icon(Icons.sports_esports),
+                    onPressed: _openGames,
+                  ),
+                  if (device != null)
+                    _buildDeviceIndicator(compact: true, simplified: true),
+                  IconButton(
+                    tooltip: 'Settings',
+                    icon: const Icon(Icons.settings),
+                    onPressed: _openSettings,
+                  ),
+                ],
               ),
-              if (device != null)
-                _buildDeviceIndicator(compact: true, simplified: true),
-              IconButton(
-                tooltip: 'Settings',
-                icon: const Icon(Icons.settings),
-                onPressed: _openSettings,
-              ),
-            ],
-          ),
-          body: Column(
-            children: <Widget>[
-              if (_draftReason != null)
-                _DraftBar(
-                  reason: _draftReason!,
-                  busy: _loadingLayout,
-                  onRetry: _retryLayout,
-                ),
-              Expanded(
-                child: LayoutBuilder(builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 760 ||
-                      (constraints.maxWidth >= 600 &&
-                          constraints.maxWidth > constraints.maxHeight * 1.4);
-                  final panel = _SimplePanel(
-                    controller: _c,
-                    stock: _visibleStock,
-                    activeStockPath: _activeStockPath,
-                    connected: _pushesToDevice,
-                    bound: device != null,
-                    panelWidth: device?.width ?? 0,
-                    panelHeight: device?.height ?? 0,
-                    onPickStock: _openStock,
-                  );
-                  final preview = _CanvasArea(controller: _c, readOnly: true);
-                  if (wide) {
-                    return Row(
+              bottomNavigationBar: !_ready ||
+                      _loadingLayout ||
+                      (!_c.canUndo && !_c.canRedo && !_c.dirty && !_retrySave)
+                  ? null
+                  : SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        child: Row(children: [
+                          IconButton(
+                            tooltip: 'Undo',
+                            icon: const Icon(Icons.undo),
+                            onPressed: editable && _c.canUndo ? _c.undo : null,
+                          ),
+                          IconButton(
+                            tooltip: 'Redo',
+                            icon: const Icon(Icons.redo),
+                            onPressed: editable && _c.canRedo ? _c.redo : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: editable &&
+                                      !pending &&
+                                      (_c.dirty || _retrySave) &&
+                                      _c.error == null &&
+                                      (device == null || _pushesToDevice)
+                                  ? _saveEdits
+                                  : null,
+                              child: Text(_saving || pending
+                                  ? 'Saving…'
+                                  : device == null
+                                      ? 'Save file'
+                                      : 'Save to mirror'),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
+              body: !_ready || _loadingLayout
+                  ? const MirrorLoading(label: 'Loading your clock…')
+                  : Column(
                       children: <Widget>[
-                        Expanded(child: preview),
-                        const VerticalDivider(width: 1),
-                        SizedBox(
-                          width: (constraints.maxWidth * .45)
-                              .clamp(300, 440)
-                              .toDouble(),
-                          child: panel,
+                        if (_draftReason != null)
+                          _DraftBar(
+                            reason: _draftReason!,
+                            busy: pending,
+                            onRetry: _retryLayout,
+                            simple: true,
+                          ),
+                        Expanded(
+                          child: LayoutBuilder(builder: (context, constraints) {
+                            final wide = constraints.maxWidth >= 760 ||
+                                (constraints.maxWidth >= 600 &&
+                                    constraints.maxWidth >
+                                        constraints.maxHeight * 1.4);
+                            final panel = _SimplePanel(
+                              controller: _c,
+                              stock: _visibleStock,
+                              activeStockPath: _activeStockPath,
+                              connected: _pushesToDevice,
+                              bound: device != null,
+                              onPickStock: _openStock,
+                            );
+                            final preview =
+                                _CanvasArea(controller: _c, readOnly: true);
+                            if (wide) {
+                              return Row(
+                                children: <Widget>[
+                                  Expanded(child: preview),
+                                  const VerticalDivider(width: 1),
+                                  SizedBox(
+                                    width: (constraints.maxWidth * .45)
+                                        .clamp(300, 440)
+                                        .toDouble(),
+                                    child: panel,
+                                  ),
+                                ],
+                              );
+                            }
+                            return Column(
+                              children: <Widget>[
+                                SizedBox(
+                                  height: (constraints.maxHeight * .34)
+                                      .clamp(0, 240)
+                                      .toDouble(),
+                                  child: preview,
+                                ),
+                                const Divider(height: 1),
+                                Expanded(child: panel),
+                              ],
+                            );
+                          }),
                         ),
                       ],
-                    );
-                  }
-                  return Column(
-                    children: <Widget>[
-                      SizedBox(
-                        height: (constraints.maxHeight * .34)
-                            .clamp(0, 240)
-                            .toDouble(),
-                        child: preview,
-                      ),
-                      const Divider(height: 1),
-                      Expanded(child: panel),
-                    ],
-                  );
-                }),
-              ),
-            ],
+                    ),
+            ),
           ),
         );
       },
@@ -913,9 +1044,11 @@ class _DraftBar extends StatelessWidget {
     required this.reason,
     required this.busy,
     required this.onRetry,
+    this.simple = false,
   });
 
   final String reason;
+  final bool simple;
 
   /// True while a read is in flight, so Retry cannot be tapped twice.
   final bool busy;
@@ -935,7 +1068,9 @@ class _DraftBar extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Local draft — not the layout on the mirror. $reason',
+                simple
+                    ? 'Local draft. Connect to the same Wi-Fi to load your clock.'
+                    : 'Local draft — not the layout on the mirror. $reason',
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -958,6 +1093,21 @@ class _CanvasArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (readOnly) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+        child: Column(children: [
+          Expanded(child: PanelView(controller: controller, readOnly: true)),
+          const SizedBox(height: 4),
+          Text(
+            'Preview · Sample time and data',
+            style: Theme.of(context).textTheme.bodySmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ]),
+      );
+    }
     // Deliberately no scroll view here. PanelView is an InteractiveViewer with
     // constrained: false, which sizes to the largest its parent allows and pans
     // an oversized child itself. A scroll view hands it an unbounded constraint
@@ -966,7 +1116,7 @@ class _CanvasArea extends StatelessWidget {
       color: const Color(0xFF14181B),
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: PanelView(controller: controller, readOnly: readOnly),
+        child: PanelView(controller: controller),
       ),
     );
   }
@@ -1035,18 +1185,26 @@ class _DiagnosticsBar extends StatelessWidget {
   }
 }
 
-/// The simplified user-facing panel: pick a stock layout, then tune the few
-/// inputs a stock layout actually exposes. No selection, no geometry.
-///
-/// A preset pick is sent to the device the workspace is bound to, so the chips
-/// double as a live preview of the presets on the panel itself. The local
-/// simulator has no device, and every pick stays on this screen.
-///
-/// Rather than mirror every widget's colour and text field, it promotes a
-/// small fixed set: the background, the dominant foreground ("main") colour,
-/// at most one accent, up to two literal text strings, and a target time when
-/// the layout is a countdown. Everything else stays editable in the developer
-/// view.
+String _styleName(String name) =>
+    const {
+      'air': 'Air quality',
+      'bigclock': 'Large clock',
+      'countdown': 'Countdown',
+      'dual': 'Weather highs & lows',
+      'forecast': '3-day forecast',
+      'mini': 'Clock & weather',
+      'planner': 'Daily planner',
+      'precip': 'Rain forecast',
+      'quad': 'Detailed weather',
+      'single': 'Clock & date',
+      'sky': 'Sun & moon',
+      'status': 'Mirror status',
+      'traffic': 'Traffic',
+      'weather': 'Local weather',
+      'wind': 'Wind',
+    }[name] ??
+    name;
+
 class _SimplePanel extends StatelessWidget {
   const _SimplePanel({
     required this.controller,
@@ -1054,154 +1212,193 @@ class _SimplePanel extends StatelessWidget {
     required this.activeStockPath,
     required this.connected,
     required this.bound,
-    required this.panelWidth,
-    required this.panelHeight,
     required this.onPickStock,
   });
 
   final DesignerController controller;
   final List<StockLayout> stock;
   final String? activeStockPath;
-
-  /// Whether a pick is also a push, which is what needs the panel size: a
-  /// layout the firmware would refuse must not look like it went out.
   final bool connected;
-
-  /// Whether a device is bound at all, which is what an empty preset list is
-  /// explained by.
   final bool bound;
-  final int panelWidth;
-  final int panelHeight;
   final ValueChanged<StockLayout> onPickStock;
+
+  Future<void> _chooseStyle(BuildContext context) async {
+    final choice = await showModalBottomSheet<StockLayout>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Clock style',
+                  style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 6),
+              Text(connected
+                  ? 'Tap a style to replace the clock on your mirror right away.'
+                  : 'Tap a style to preview it here.'),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final s in stock)
+                    ChoiceChip(
+                      label: Text(_styleName(s.name)),
+                      selected: s.assetPath == activeStockPath,
+                      onSelected: (_) => Navigator.pop(context, s),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (context.mounted && choice != null) onPickStock(choice);
+  }
+
+  Future<void> _editText(
+      BuildContext context, int index, String original) async {
+    var draft = original;
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Edit text'),
+        content: TextFormField(
+          autofocus: true,
+          initialValue: original,
+          decoration: const InputDecoration(labelText: 'Text on the mirror'),
+          onChanged: (value) => draft = value,
+          onFieldSubmitted: (value) => Navigator.pop(context, value),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, draft),
+              child: const Text('Done')),
+        ],
+      ),
+    );
+    if (!context.mounted || text == null || text == original) return;
+    await controller.updateWidget(index, (w) => w.setString('text', text));
+  }
+
+  Widget _color(String label, int index, String key, String value) {
+    return ColorPickerTile(
+      label: label,
+      value: value,
+      onChanged: (v) =>
+          controller.updateWidget(index, (w) => w.setString(key, v)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (context, _) {
-        final doc = controller.doc;
-        final children = <Widget>[
-          Text('Layout', style: theme.textTheme.titleMedium),
-          if (connected && stock.isNotEmpty)
-            // Said out loud because a tap now changes the panel as well as the
-            // preview, and a picker that quietly rewrites the mirror is a
-            // surprise worth spending a line on.
-            Text(
-              'Pick a layout to preview it on your mirror.',
-              style: theme.textTheme.bodySmall,
-            ),
-          if (stock.isEmpty)
-            Text(
-              !bound
-                  ? 'No layout presets are bundled with this build.'
-                  : panelWidth > 0
-                      ? 'No layouts match your mirror (${panelWidth}x$panelHeight).'
-                      : 'Connect to your mirror to see matching layouts.',
-              style: theme.textTheme.bodySmall,
-            )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                for (final s in stock)
-                  ChoiceChip(
-                    label: Text(s.name),
-                    selected: s.assetPath == activeStockPath,
-                    onSelected: (_) => onPickStock(s),
+    final doc = controller.doc;
+    final main = mainColourTarget(doc);
+    final accent = accentTarget(doc);
+    final texts = literalTextWidgets(doc).take(2);
+    final countdown = countdownTarget(doc);
+    final clock = _firstWidgetOfType(doc, 'clock');
+    final date = _firstWidgetOfType(doc, 'date');
+    final heading = Theme.of(context).textTheme.titleMedium;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.dashboard_outlined),
+            title: const Text('Clock style'),
+            subtitle: Text(stock.isEmpty
+                ? 'No matching styles available'
+                : _styleName(doc.name)),
+            trailing: const Icon(Icons.expand_more),
+            onTap: stock.isEmpty ? null : () => _chooseStyle(context),
+          ),
+        ),
+        if (bound && !connected)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('Preview only. Connect your mirror to save changes.'),
+          ),
+        if (countdown != null || texts.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(countdown == null ? 'Text' : 'Countdown', style: heading),
+          const SizedBox(height: 8),
+          Card(
+            child: Column(children: [
+              for (final entry in texts)
+                ListTile(
+                  leading: const Icon(Icons.text_fields),
+                  title: Text(entry.widget.getString('text')!.isEmpty
+                      ? 'Add text'
+                      : entry.widget.getString('text')!),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () => _editText(
+                      context, entry.index, entry.widget.getString('text')!),
+                ),
+              if (countdown != null)
+                DateTimeField(
+                  simple: true,
+                  label: 'Count down to',
+                  value: countdown.widget.getInt('until'),
+                  onChanged: (v) => controller.updateWidget(
+                    countdown.index,
+                    (w) => w.setInt('until', v),
                   ),
-              ],
+                ),
+            ]),
+          ),
+        ],
+        const SizedBox(height: 16),
+        Text('Colors', style: heading),
+        const SizedBox(height: 8),
+        Card(
+          child: Column(children: [
+            if (main != null)
+              _color(
+                  switch (main.widget.type) {
+                    'clock' => 'Clock',
+                    'date' => 'Date',
+                    'countdown' => 'Countdown numbers',
+                    'text' => 'Text color',
+                    _ => 'Main color',
+                  },
+                  main.index,
+                  'color',
+                  main.widget.getString('color')!),
+            if (clock != null && clock.index != main?.index)
+              _color('Clock', clock.index, 'color',
+                  clock.widget.getString('color') ?? '#FFFFFF'),
+            if (date != null && date.index != main?.index)
+              _color('Date', date.index, 'color',
+                  date.widget.getString('color') ?? '#FFFFFF'),
+            for (final (i, entry) in texts.indexed)
+              if (entry.index != main?.index)
+                _color(
+                    texts.length == 1 ? 'Text color' : 'Text ${i + 1} color',
+                    entry.index,
+                    'color',
+                    entry.widget.getString('color') ?? '#FFFFFF'),
+            if (accent != null)
+              _color('Accent', accent.index, 'accent',
+                  accent.widget.getString('accent')!),
+            ColorPickerTile(
+              label: 'Background',
+              value: doc.background,
+              onChanged: (v) =>
+                  controller.updateDocument((doc) => doc.background = v),
             ),
-        ];
-
-        // Display text: at most two literal text widgets, in paint order.
-        final texts = literalTextWidgets(doc);
-        children
-          ..add(const SizedBox(height: 16))
-          ..add(Text('Text', style: theme.textTheme.titleMedium));
-        if (texts.isEmpty) {
-          children.add(Text(
-            'This layout has no editable text.',
-            style: theme.textTheme.bodySmall,
-          ));
-        } else {
-          for (final entry in texts.take(2)) {
-            final text = entry.widget.getString('text')!;
-            children.add(TextFormField(
-              key: ValueKey<String>('simple-text-${entry.index}-$text'),
-              initialValue: text,
-              decoration: InputDecoration(
-                labelText:
-                    entry.widget.id.isNotEmpty ? entry.widget.id : 'Text',
-                isDense: true,
-                border: const OutlineInputBorder(),
-              ),
-              onFieldSubmitted: (v) => controller.updateWidget(
-                entry.index,
-                (w) => w.setString('text', v),
-              ),
-            ));
-          }
-        }
-
-        // Colours: background, then at most a main and an accent colour.
-        children
-          ..add(const SizedBox(height: 16))
-          ..add(Text('Colours', style: theme.textTheme.titleMedium))
-          ..add(ColorField(
-            label: 'Background',
-            value: doc.background,
-            onChanged: (v) => controller.updateDocument(
-              (doc) => doc.background = v ?? '#000000',
-            ),
-          ));
-
-        final main = mainColourTarget(doc);
-        if (main != null) {
-          children.add(ColorField(
-            label: 'Main colour',
-            value: main.widget.getString('color'),
-            onChanged: (v) => controller.updateWidget(
-              main.index,
-              (w) => w.setString('color', v),
-            ),
-          ));
-        }
-
-        final accent = accentTarget(doc);
-        if (accent != null) {
-          children.add(ColorField(
-            label: 'Accent',
-            value: accent.widget.getString('accent'),
-            onChanged: (v) => controller.updateWidget(
-              accent.index,
-              (w) => w.setString('accent', v),
-            ),
-          ));
-        }
-
-        // A target time when the layout is a countdown.
-        final countdown = countdownTarget(doc);
-        if (countdown != null) {
-          children
-            ..add(const SizedBox(height: 16))
-            ..add(Text('Countdown', style: theme.textTheme.titleMedium))
-            ..add(DateTimeField(
-              label: 'Target time',
-              value: countdown.widget.getInt('until'),
-              onChanged: (v) => controller.updateWidget(
-                countdown.index,
-                (w) => w.setInt('until', v),
-              ),
-            ));
-        }
-
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: children,
-        );
-      },
+          ]),
+        ),
+      ],
     );
   }
 }

@@ -43,7 +43,12 @@ class MirrorScreen extends StatefulWidget {
     this.controller,
     required this.device,
     this.simplified = false,
+    this.standardSetup = false,
   });
+
+  /// Device settings keeps brightness and maintenance in both editor modes.
+  /// In standard mode the network diagnostics start collapsed.
+  final bool standardSetup;
 
   /// Only an open workspace has an edited layout to send. Setup must never
   /// offer to push a freshly initialized controller's default layout.
@@ -661,8 +666,16 @@ class _MirrorScreenState extends State<MirrorScreen> {
             _buildBleSection(),
             if (!widget.simplified) ...[
               const SizedBox(height: 20),
-              _sectionTitle('On this network'),
-              _buildLanSection(),
+              if (widget.standardSetup)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Connection details'),
+                  children: [_buildLanSection()],
+                )
+              else ...[
+                _sectionTitle('On this network'),
+                _buildLanSection(),
+              ],
               if (_connection.session != null) ...[
                 const SizedBox(height: 12),
                 ExpansionTile(
@@ -790,7 +803,7 @@ class _MirrorScreenState extends State<MirrorScreen> {
             ),
           ],
         ),
-        if (!widget.simplified && pong != null)
+        if (!widget.simplified && !widget.standardSetup && pong != null)
           Text(
             'v${pong.version}  ·  ${pong.ip}  ·  ${pong.layout} '
             '(${pong.width}×${pong.height})',
@@ -851,7 +864,12 @@ class _MirrorScreenState extends State<MirrorScreen> {
                           min: 0,
                           max: 255,
                           divisions: 255,
-                          label: '$_brightness',
+                          label: widget.standardSetup
+                              ? '${(_brightness! * 100 / 255).round()}%'
+                              : '$_brightness',
+                          semanticFormatterCallback: widget.standardSetup
+                              ? (value) => '${(value * 100 / 255).round()}%'
+                              : null,
                           onChanged: _bleBusy || _brightnessAuto
                               ? null
                               : (v) => setState(() => _brightness = v.round()),
@@ -860,11 +878,15 @@ class _MirrorScreenState extends State<MirrorScreen> {
                               : (v) => _sendBrightness(v.round()),
                         ),
                       ),
-                      Text('$_brightness/255'),
+                      Text(widget.standardSetup
+                          ? '${(_brightness! * 100 / 255).round()}%'
+                          : '$_brightness/255'),
                     ],
                   ),
                   if (_brightnessAuto)
-                    Text('Brightness follows the clock layout.',
+                    Text(widget.standardSetup
+                        ? 'Turn off Auto to set brightness yourself.'
+                        : 'Brightness follows the clock layout.',
                         style: theme.textTheme.bodySmall),
                 ],
               ),
@@ -886,8 +908,10 @@ class _MirrorScreenState extends State<MirrorScreen> {
               if (!widget.simplified)
                 ListTile(
                   leading: const Icon(Icons.tune),
-                  title: const Text('Configure'),
-                  subtitle: const Text('Edit clock and weather settings'),
+                  title: Text(widget.standardSetup ? 'Clock and weather' : 'Configure'),
+                  subtitle: Text(widget.standardSetup
+                      ? 'Location, time zone and units'
+                      : 'Edit clock and weather settings'),
                   trailing: const Icon(Icons.chevron_right),
                   enabled: !_bleBusy,
                   onTap: _configure,
@@ -897,7 +921,8 @@ class _MirrorScreenState extends State<MirrorScreen> {
                 ListTile(
                   leading: const Icon(Icons.wifi),
                   title: Text(wifi.ssid),
-                  subtitle: Text(wifi.connected ? wifi.ip : 'Not connected'),
+                  subtitle: Text(!wifi.connected ? 'Not connected'
+                      : widget.standardSetup || widget.simplified ? 'Connected' : wifi.ip),
                 ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -980,7 +1005,7 @@ class _WifiSetupDialogState extends State<_WifiSetupDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Set up WiFi'),
+      title: const Text('Set up Wi-Fi'),
       content: SizedBox(
         width: 360,
         child: SingleChildScrollView(

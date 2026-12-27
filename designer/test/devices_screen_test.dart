@@ -282,8 +282,7 @@ class _Dashboard {
       readOwner: owners.read,
       forgetOwner: owners.forget,
       browse: browse,
-      scan: ({Duration timeout = const Duration(seconds: 6)}) async =>
-          <BleScanEntry>[],
+      scan: ({Duration timeout = const Duration(seconds: 6)}) async => nearby,
       ensureBleReady: () async {},
       previewDirectory: () async => dir,
       now: () => DateTime.utc(2026, 9, 21, 12),
@@ -294,6 +293,7 @@ class _Dashboard {
   final TestOwners owners = TestOwners();
   final Map<String, _Lan> lans = <String, _Lan>{};
   final List<LanDevice> advertised = <LanDevice>[];
+  final List<BleScanEntry> nearby = <BleScanEntry>[];
 
   /// What a Bluetooth connect to a remote id reports, when a test wants one.
   final Map<String, MirrorDeviceInfo> identities = <String, MirrorDeviceInfo>{};
@@ -1220,10 +1220,12 @@ void main() {
     expect(find.byType(AddDeviceScreen), findsOneWidget);
 
     expect(find.byType(TextField), findsNothing);
-    await tester.tap(find.text('Scan'));
+    await tester.tap(find.text('Find nearby mirrors'));
     await settleRoute(tester);
     expect(find.textContaining('No mirrors found'), findsOneWidget);
-    await tester.tap(find.text('Enter an address manually'));
+    final advanced = find.text('Use a local address (advanced)');
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
     await settleRoute(tester);
     await tester.enterText(find.byType(TextField).first, '127.0.0.1');
     await tester.ensureVisible(find.text('Add address'));
@@ -1240,6 +1242,37 @@ void main() {
         reason: 'an address-only tile still needs physical pairing');
     expect(find.text('Use smart clock'), findsNothing);
     expect(dashboard.lans, isEmpty, reason: 'the address was never contacted');
+  });
+
+  testWidgets('nearby mirrors show identifiers only when names are identical',
+      (tester) async {
+    const kitchenId = '02:00:00:00:00:01';
+    const firstId = '02:00:00:00:00:02';
+    const secondId = '02:00:00:00:00:03';
+    final dashboard = _Dashboard();
+    addTearDown(dashboard.registry.dispose);
+    dashboard.nearby.addAll([
+      BleScanEntry(BluetoothDevice.fromId(kitchenId), 'Kitchen', -40),
+      BleScanEntry(BluetoothDevice.fromId(firstId), 'Hall', -50),
+      BleScanEntry(BluetoothDevice.fromId(secondId), 'Hall', -50),
+    ]);
+    await tester.pumpWidget(MaterialApp(
+      home: AddDeviceScreen(devices: dashboard.registry),
+    ));
+
+    await tester.tap(find.text('Find nearby mirrors'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kitchen'), findsOneWidget);
+    expect(find.textContaining(kitchenId), findsNothing);
+    expect(find.text('Hall'), findsNWidgets(2));
+    expect(find.text('ID: $firstId'), findsOneWidget);
+    expect(find.text('ID: $secondId'), findsOneWidget);
+
+    await tester.tap(find.text('ID: $secondId'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pair with Hall ($secondId)?'), findsOneWidget);
+    expect(dashboard.registry.devices, isEmpty);
   });
 
   testWidgets('a device that never answers is not listed under its address',

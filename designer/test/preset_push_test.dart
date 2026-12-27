@@ -165,17 +165,6 @@ void main() {
     expect(finder, findsWidgets, reason: 'the workspace never showed it');
   }
 
-  /// Pump until [finder] stops matching: the workspace's own async work - a
-  /// layout read - only lands on the real event loop.
-  Future<void> pumpUntilGone(WidgetTester tester, Finder finder) async {
-    for (var i = 0; i < 240 && finder.evaluate().isNotEmpty; i++) {
-      await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 5)));
-      await tester.pump(const Duration(milliseconds: 20));
-    }
-    expect(finder, findsNothing, reason: 'the workspace never got past it');
-  }
-
   /// Let the real event loop turn and the queued work land: loading a layout
   /// decodes a real frame, which only completes outside the fake-async zone a
   /// widget test runs in.
@@ -198,14 +187,10 @@ void main() {
 
   Finder chip(String name) => find.widgetWithText(ChoiceChip, name);
 
-  /// The presets the picker marks as current.
-  List<String> currentChips(WidgetTester tester) => tester
-      .widgetList<ChoiceChip>(find.byType(ChoiceChip))
-      .where((c) => c.selected)
-      .map((c) => (c.label as Text).data!)
-      .toList();
-
   Future<void> tapChip(WidgetTester tester, String name) async {
+    await tester.ensureVisible(find.text('Clock style'));
+    await tester.tap(find.text('Clock style'));
+    await tester.pumpAndSettle();
     final finder = chip(name);
     await tester.ensureVisible(finder);
     await tester.tap(finder);
@@ -225,7 +210,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    final device = await fixture.registry.addLan('127.0.0.1', 8080, pairedId: 'aaaa00000001');
+    final device = await fixture.registry
+        .addLan('127.0.0.1', 8080, pairedId: 'aaaa00000001');
     final lan = fixture.lanAt('127.0.0.1:8080');
     expect(device.width, 64, reason: 'the first status reports the panel');
 
@@ -240,8 +226,7 @@ void main() {
 
     expect(lan.puts, isEmpty,
         reason: 'opening a clock editor never writes to the panel');
-    expect(currentChips(tester), hasLength(1),
-        reason: 'the draft seeded one preset, and says it is a draft');
+    expect(find.text('No matching styles available'), findsNothing);
     expect(find.text('Retry'), findsOneWidget);
 
     // The read succeeds on the retry: the draft is replaced by the mirror's
@@ -250,16 +235,15 @@ void main() {
     lan.layout = (await tester
         .runAsync(() => File('../layouts/status.json').readAsString()))!;
     await tester.tap(find.text('Retry'));
-    await pumpUntilGone(tester, find.textContaining('Local draft'));
-
-    expect(currentChips(tester), isEmpty,
-        reason: 'the document is the mirror\'s own, not a preset pick');
+    await pumpUntil(tester, find.text('Mirror status'));
+    expect(find.textContaining('Local draft'), findsNothing);
     expect(lan.puts, isEmpty, reason: 'a read is not a write');
 
     // A pick goes to the device, over that record's own transport, as the
     // preset file itself.
-    await tapChip(tester, 'quad');
-    await pumpUntil(tester, find.text('Pushed quad'));
+    await tapChip(tester, 'Detailed weather');
+    await pumpUntil(tester, find.text('Detailed weather saved to the mirror'));
+    await tester.pumpAndSettle();
 
     final quad = await tester
         .runAsync(() => File('../layouts/quad.json').readAsString());
@@ -279,14 +263,30 @@ void main() {
       diag: const <String>[],
       error: 'layout is 128x64 but this panel is 64x32',
     );
-    await tapChip(tester, 'mini');
+    await tapChip(tester, 'Clock & weather');
     await pumpUntil(tester,
-        find.text('Not pushed: layout is 128x64 but this panel is 64x32'));
+        find.text('Couldn’t save. layout is 128x64 but this panel is 64x32'));
 
     expect(lan.puts, hasLength(2), reason: 'one push per pick');
     await settle(tester);
-    expect(currentChips(tester), <String>['mini'],
+    await tester.pumpAndSettle();
+    expect(find.text('Clock & weather'), findsOneWidget,
         reason: 'the preview follows the pick even when the panel cannot');
+
+    await tester.tap(find.text('Background'));
+    await tester.pumpAndSettle();
+    final wheel = find.byKey(const ValueKey('color-wheel'));
+    final center = tester.getCenter(wheel);
+    await tester.dragFrom(center, Offset(tester.getSize(wheel).width * .6, 0));
+    await tester.tap(find.text('Use color'));
+    await tester.pumpAndSettle();
+    expect(lan.puts, hasLength(2), reason: 'editing is a local preview');
+    lan.putResult = (ok: true, diag: const <String>[], error: null);
+    await tester.tap(find.text('Save to mirror'));
+    await pumpUntil(tester, find.text('Clock saved to Hall mirror'));
+    expect(lan.puts, hasLength(3));
+    expect(jsonDecode(lan.puts.last)['background'], '#FF0000',
+        reason: 'dragging from black to the red rim must produce visible red');
   });
 
   testWidgets('the local simulator never reaches a remembered mirror',

@@ -241,7 +241,8 @@ class DesignerController extends ChangeNotifier {
   /// preserved instead of being dropped on save.
   String exportJson() => _doc.encode();
 
-  void markSaved(String path, {String? label}) {
+  /// A layout saved directly to a mirror has no file path.
+  void markSaved(String? path, {String? label}) {
     _sourcePath = path;
     _sourceLabel = label;
     _dirty = false;

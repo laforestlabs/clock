@@ -152,7 +152,7 @@ void main() {
     await passName(tester);
 
     // Step 2: pick the scanned network, type the password, connect.
-    expect(find.text('Scanning for networks...'), findsNothing);
+    expect(find.text('Looking for Wi-Fi networks…'), findsNothing);
     await pickNetwork(tester, 'CafeNet');
     await tester.tap(primary('Connect'));
     await tester.pump();
@@ -683,11 +683,11 @@ void main() {
     expect(nameField(), findsOne);
   });
 
-  testWidgets('a rejected join stays on WiFi and offers the list again',
+  testWidgets('a rejected join keeps Wi-Fi selection and retry available',
       (tester) async {
     final pushed = <WifiConfig>[];
     final results = <BleWifiResult>[
-      const BleWifiResult(connected: false, detail: 'no such SSID'),
+      const BleWifiResult(connected: false, detail: 'wrong password'),
       const BleWifiResult(connected: true, detail: '192.168.1.9'),
     ];
     await open(
@@ -718,18 +718,12 @@ void main() {
     await tester.pump();
 
     expect(
-        find.textContaining('Could not join CafeNet: no such SSID'), findsOne);
-    // Still on the WiFi step, with the list in front of the owner.
-    expect(find.widgetWithText(ListTile, 'Home WiFi'), findsOne);
-    expect(find.widgetWithText(FilledButton, 'Connect'), findsOne);
-
-    await tester.tap(find.text('Choose another network'));
-    await tester.pump();
-    // No draft: the primary waits for a network to be picked again.
-    expect(
-      tester.widget<FilledButton>(primary('Connect')).onPressed,
-      isNull,
+      find.textContaining('Check the password and try again.'),
+      findsOne,
     );
+    // Retry the same draft or pick another network directly.
+    expect(find.widgetWithText(ListTile, 'Home WiFi'), findsOne);
+    expect(tester.widget<FilledButton>(primary('Connect')).onPressed, isNotNull);
 
     await pickNetwork(tester, 'Home WiFi');
     await tester.tap(primary('Connect'));
@@ -737,6 +731,61 @@ void main() {
     await tester.pump();
     expect(pushed.map((w) => w.ssid).toList(), <String>['CafeNet', 'Home WiFi']);
     // The second join was confirmed, so the walkthrough moved on by itself.
+    expect(queryField(), findsOne);
+  });
+
+  testWidgets('manual Wi-Fi entry survives a search retry after a failure',
+      (tester) async {
+    final retry = Completer<List<BleWifiNetwork>>();
+    var scans = 0;
+    WifiConfig? pushed;
+    await open(
+      tester,
+      MirrorOnboardingPage(
+        wifiScan: () async {
+          if (scans++ == 0) throw Exception('scan unavailable');
+          return retry.future;
+        },
+        wifiPush: (draft) async {
+          pushed = draft;
+          return 'wifi ok';
+        },
+        wifiAwait: () async =>
+            const BleWifiResult(connected: true, detail: '192.168.1.9'),
+        configPush: (_) async => 'unused',
+      ),
+    );
+    await passName(tester);
+    expect(find.textContaining('Couldn’t look for Wi-Fi networks'), findsOne);
+
+    await tapVisible(tester, find.text('Enter network name'));
+    final network = find.widgetWithText(TextField, 'Network name');
+    final password = find.widgetWithText(TextField, 'Password');
+    await tester.enterText(network, 'Hidden network');
+    await tester.enterText(password, 'a secret with spaces ');
+    expect(tester.widget<TextField>(password).obscureText, isTrue);
+    await tapVisible(tester, find.byTooltip('Show password'));
+    expect(tester.widget<TextField>(password).obscureText, isFalse);
+    await tapVisible(tester, find.byTooltip('Hide password'));
+    expect(tester.widget<TextField>(password).obscureText, isTrue);
+
+    await tapVisible(tester, find.text('Search again'));
+    expect(tester.widget<FilledButton>(primary('Connect')).onPressed, isNull);
+    expect(
+      tester.widget<TextButton>(find.widgetWithText(TextButton, 'Search again'))
+          .onPressed,
+      isNull,
+    );
+    retry.complete(const [
+      BleWifiNetwork(ssid: 'Guest', rssi: -50, security: WifiSecurity.open),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(ListTile, 'Guest'), findsOne);
+    await tester.tap(primary('Connect'));
+    await tester.pumpAndSettle();
+    expect(pushed?.ssid, 'Hidden network');
+    expect(pushed?.pass, 'a secret with spaces ');
     expect(queryField(), findsOne);
   });
 
@@ -767,7 +816,7 @@ void main() {
     // A push that gets no outcome is not a success: the old flow walked on
     // and left a mirror that never joined.
     expect(
-      find.textContaining('No answer from CafeNet within 40 seconds'),
+      find.textContaining('The mirror didn’t confirm that it joined CafeNet.'),
       findsOne,
     );
     expect(
@@ -806,7 +855,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.textContaining('No answer from CafeNet within 40 seconds'),
+      find.textContaining('The mirror didn’t confirm that it joined CafeNet.'),
       findsOne,
     );
   });
